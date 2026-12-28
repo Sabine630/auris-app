@@ -1,7 +1,7 @@
 # Auris — 架構規格說明
 
 > 維護這份文件的原則：每次新增頁面、服務、或重要設計決策時一起更新。  
-> 最後更新：2026-12-28（P139）
+> 最後更新：2026-12-28（P140）
 
 ---
 
@@ -568,6 +568,11 @@ P114 起 SettingsView 切換主題時同步 `auris-theme` localStorage；`index.
 ---
 
 ## 12. 版本更新紀錄
+
+### P140（2026-12-28）聊天搜尋改版
+- 新增 `components/ChatSearch.vue`（搜尋列＋結果清單＋跳轉；片段根節點，由 `ChatRoomView` 以 `searchOpen` v-if 掛載，傳入 `messages`／`charName`／`scrollEl`；清單顯示時對 `scrollEl` 切 `.search-collapsed`，卸載時移除）。
+- 新增 `services/chatSearch.js`（`foldText`／`foldWithMap` 寬鬆比對、`searchMessages`（畫面順序由下往上、帶折疊快取）、`makeSnippet`、`createSearchScheduler`（200ms 防抖、組字中不搜、`flush`）、`searchEnterAction`）與 `services/chatSearchDom.js`（CSS Custom Highlight API 標色、`rangeForQuery`、`centerInScroller`）。
+- 搜尋範圍不含心聲（hv）與輕觸動作行（無 `data-msg-id`）。Enter 只收鍵盤；組字中不動結果。無新增 IndexedDB 表／欄位、無新路由。
 
 ### P139（2026-12-28）膠囊信修復＋群組重新回覆
 - **膠囊信**：`chatEngine.generateCapsuleLetter` 漏解構 `c`（`c.lang`／`c.name` 為未宣告變數，ReferenceError 被內部 catch 吞掉 → 永遠回 null）。補 `c`、catch 加 `logError('capsule', …, { provider, model, phase })`、`maxTokens` 600→2000。
