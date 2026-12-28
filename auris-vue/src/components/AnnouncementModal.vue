@@ -5,27 +5,31 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
 
-      <div class="ann-badge">P137 更新公告</div>
+      <div class="ann-badge">P140 更新公告</div>
 
       <div class="ann-pages">
         <transition name="ann-slide" mode="out-in">
           <div class="ann-page" :key="page">
 
-            <!-- 第一頁：P137。純修復版——8/13 起模型端行為改變造成的兩個症狀 -->
+            <!-- 第一頁：P140。修復與改進（P138 動態模型清單、P139 膠囊信／群組重新回覆、P140 搜尋改版） -->
             <template v-if="page === 0">
-              <div class="ann-title">修復</div>
+              <div class="ann-title">修復與改進</div>
               <div class="ann-items">
                 <div class="ann-item">
-                  <div class="ann-item-title">他回覆前面那串自言自語不見了 🧹</div>
-                  <div class="ann-item-desc">8 月中開始，角色的回覆前面常多出一大段<b>「thought (System hint):」</b>——當下時間、角色設定分析、「回應要點：1. …」，最後才是真正要說的話，還被切成好幾顆泡泡。<br>那是<b>模型自己把草稿當成回覆吐出來</b>（不是 Auris 改壞了）。這一版加了四道過濾把它擋掉，連打字動畫過程中都不會再閃出來。<br><span style="opacity:.75">※ 先前已經留在對話裡的那幾則不必手動清——送給他看的時候會自動剝掉，你的訊息紀錄不會被動到。</span></div>
+                  <div class="ann-item-title">他也寫得成信了 ⏳</div>
+                  <div class="ann-item-desc">「寫給未來」勾選「他也寫一封」時，之前不管哪個角色都會失敗，這版修好了。寫好的信會跟你的一起封存，到期一起拆。</div>
                 </div>
                 <div class="ann-item">
-                  <div class="ann-item-title">名字不會再被偷偷改字 ✍️</div>
-                  <div class="ann-item-desc">角色名或你的名字裡若有某些字（例如「沈星<b>回</b>」被改成「沈星<b>迴</b>」），那是繁體正規化的詞表誤傷。現在名字在轉換前會整個被保護起來，不再經過詞表。<br><span style="opacity:.75">※ 已經存進聊天的舊訊息不會自動改回來，新的回覆開始就正常了。</span></div>
+                  <div class="ann-item-title">搜尋聊天記錄好用多了 🔍</div>
+                  <div class="ann-item-desc">現在會先列出<b>所有</b>找到的訊息，最新的在最上面，有日期和前後文，點哪一則就跳到哪一則，關鍵字會標出來。聊很久的角色，也不會再卡在同一則舊訊息。<br><span style="opacity:.75">※ 簡體和繁體目前還是分開算，搜不到時可以換個寫法。</span></div>
                 </div>
                 <div class="ann-item">
-                  <div class="ann-item-title">如果同一段話還是講了兩次 🔁</div>
-                  <div class="ann-item-desc">有些模型最近會先寫一版草稿、再寫一版正式的，兩份都送出來（中間常夾著 <b>***</b>）。兩份用字略有不同，程式沒辦法可靠分辨哪一份才是正式版，所以這一版<b>不會</b>自動處理。<br>若常遇到，建議到<b>設定 → API</b> 換一個模型試試。</div>
+                  <div class="ann-item-title">群組可以重新回覆 💬</div>
+                  <div class="ann-item-desc">角色沒回成功時，對話最下面會出現「重新回覆」，按了只有沒回的人會再回一次，不用重打字。</div>
+                </div>
+                <div class="ann-item">
+                  <div class="ann-item-title">模型清單會自動更新 🤖</div>
+                  <div class="ann-item-desc">在<b>設定 → API</b> 選好供應商、填好金鑰後，會自動列出你能用的模型，新模型不必再手動輸入名稱。抓不到時會用內建清單。<br><span style="opacity:.75">※ Vertex AI 目前仍使用內建清單。</span></div>
                 </div>
               </div>
             </template>
@@ -68,7 +72,7 @@
 
               <div class="ann-guide-section">
                 <div class="ann-guide-label">確認版本</div>
-                <div class="ann-guide-text">設定頁最底部顯示 <strong>P137</strong> 即為最新版</div>
+                <div class="ann-guide-text">設定頁最底部顯示 <strong>P140</strong> 即為最新版</div>
               </div>
 
               <div class="ann-guide-section">
@@ -103,7 +107,7 @@ import { ref } from 'vue';
 
 const emit = defineEmits(['close']);
 // 頁數集中在此：指示點與「下一頁／我知道了」都依它算，加頁時不會漏改其中一處。
-// P137 為「修復」與「更新指引」兩頁。增減頁面時只改這個常數即可。
+// P140 為「修復與改進」與「更新指引」兩頁。增減頁面時只改這個常數即可。
 const PAGE_COUNT = 2;
 const page = ref(0);
 
