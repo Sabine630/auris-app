@@ -371,7 +371,7 @@
           <div class="toggle-row">
             <div class="toggle-info">
               <div class="toggle-name">自動生成日記</div>
-              <div class="toggle-desc">每天固定時間讓角色自動寫一篇日記</div>
+              <div class="toggle-desc">每天第一次打開 App 時，自動補寫昨天的日記（昨天已有就不寫）</div>
             </div>
             <div class="toggle" :class="{ on: char.autoDiary }" @click="char.autoDiary = !char.autoDiary"><div class="toggle-knob"></div></div>
           </div>
