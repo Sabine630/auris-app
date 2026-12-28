@@ -1,7 +1,7 @@
 # Auris — 架構規格說明
 
 > 維護這份文件的原則：每次新增頁面、服務、或重要設計決策時一起更新。  
-> 最後更新：2026-11-24（P138）
+> 最後更新：2026-12-28（P139）
 
 ---
 
@@ -568,6 +568,10 @@ P114 起 SettingsView 切換主題時同步 `auris-theme` localStorage；`index.
 ---
 
 ## 12. 版本更新紀錄
+
+### P139（2026-12-28）膠囊信修復＋群組重新回覆
+- **膠囊信**：`chatEngine.generateCapsuleLetter` 漏解構 `c`（`c.lang`／`c.name` 為未宣告變數，ReferenceError 被內部 catch 吞掉 → 永遠回 null）。補 `c`、catch 加 `logError('capsule', …, { provider, model, phase })`、`maxTokens` 600→2000。
+- **群組重新回覆**：新增 `services/groupReply.js`——`runGroupReplyRound`（一輪回覆，含暫時性錯誤自動重試 3 次、串流中斷清半截氣泡，回傳失敗成員）、`pickReplyTargets`（點名／全員）、`findPendingReplyTargets`（重新進入時最後一則是使用者訊息且沒人回）、`isTransientError`（"Failed to fetch" 刻意不算）。`GroupRoomView` 新增 `retryTargets`／`retryKind` 狀態與提示列，`sendMsg` 與 `retryReply` 共用 `replyRound`。無新增 IndexedDB 表或欄位、無新路由。
 
 ### P138（2026-11-24）動態模型清單
 

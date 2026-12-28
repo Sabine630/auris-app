@@ -1,7 +1,7 @@
 # 🎨 Auris 完整開發進度總覽
 
-**最後更新**：2026-11-24
-**當前版本**：P138（動態模型清單）
+**最後更新**：2026-12-28
+**當前版本**：P139（膠囊信修復＋群組重新回覆）
 **狀態**：上線後持續優化中
 
 ---
@@ -2054,7 +2054,7 @@ if (mmdd(char.birthday) === today) parts.push('今天是「' + char.name + '」�
 **已知限制**：這一版只治「思考外洩」。同批出現的**內容重複**（模型先寫一版草稿、再寫一版正式的，兩份都吐出來）是同一個模型退化的另一個面向，過濾器無法可靠分辨哪一份才是正式版（實機兩份用字略有不同），仍會照原樣顯示；若困擾，換模型仍是最直接的解法。模型把額度花在自言自語上也照樣計費，這是 prompt 規則能減少、但無法根除的部分。
 
 ---
-### P138 動態模型清單（2026-11-24，當前版本）
+### P138 動態模型清單（2026-11-24）
 
 **動機**：模型清單原本寫死在 `ApiView.vue` 與 `OnboardingView.vue` 兩份，新模型出來只能選「自訂」手動輸入 ID；`api.js` 的 `isReasoningModel` 只認 `gpt-5` / `o1-9`，新命名（如 gpt-6）會被當一般模型而送出不被接受的取樣參數。
 
@@ -2075,6 +2075,32 @@ if (mmdd(char.birthday) === today) parts.push('今天是「' + char.name + '」�
 | `services/__tests__/modelCatalog.test.js`、`useModelList.test.js` | **新增** 36 項：請求組裝（含自訂 base）、過濾（含 chat 端點不可用的 codex／deep-research／search／-pro 款，且不誤擋 gemini-2.5-pro）、合併、各種失敗退回、快取、金鑰不完整（<20 字元）不發請求、`isReasoningModel` 已知／未知命名 |
 
 **審查補強**：OpenAI 清單另排除 chat/completions 不能用的款（codex、deep-research、search、僅 Responses API 的 -pro），只套在 OpenAI 命名（openai／openrouter 的 `openai/` 前綴）。金鑰去空白後不足 20 字元不發請求，避免輸入中途帶半截金鑰打供應商。
+
+---
+### P139 膠囊信修復＋群組重新回覆（2026-12-28，當前版本）
+
+**動機**：使用者回報兩件事。(1)「寫給未來」勾「他也寫一封」，三個角色都跳「他的信沒寫成」；(2) 群組偶爾「訊息被吃掉」，只能重打字。
+
+**一、膠囊信必定失敗**
+- **根因**：`generateCapsuleLetter` 尾端的 `normalizeCharacterOutput(…, c.lang, { protect: [c.name] })` 用了沒解構的 `c`（`buildAIChatSetup` 有回傳 `c`，這支漏取）。ReferenceError 被函式內 catch 吞掉、只 `console.error`，所以 API 明明成功、診斷匯出檔也沒紀錄，使用者只看到「沒寫成」。自 53b8e2e（2026-07-24，加入繁體正規化）起就壞了。
+- **修法**：解構補上 `c`；catch 補 `logError('capsule', …)`（只記 provider／model 分類，不記信的內容與金鑰）；`maxTokens` 600 → 2000，讓思考型模型的思考不會吃光額度（信長度仍由 prompt 約束 100～250 字）。
+- 另以暫時性 eslint `no-undef` 掃過整個 `src/`（不加入專案依賴）：除 `__BUILD_TIME__`（vite define，正常）外沒有其他未宣告變數。
+
+**二、群組「重新回覆」**
+- 回覆失敗（含串流到一半中斷、回空訊息）時，在對話最下面留一列「○○沒有回覆成功［重新回覆］」，多人失敗合成一列；按下去只讓失敗的角色用同一套流程再回，不重複新增使用者訊息。
+- 重新進群組時，若最後一則是使用者訊息、後面沒有任何角色回覆，顯示「這則訊息還沒有人回覆［重新回覆］」，誰回的規則與正常送出相同（有點名只讓被點名的人回，沒有就全員）。
+- 回覆進行中提示列隱藏且不可重複按；成功後消失；使用者直接送新訊息時舊提示作廢。"Failed to fetch" 等斷線**不**加入自動重試（避免多花額度），只能手動重新回覆。
+- 實作：`sendMsg` 的回覆迴圈抽成 `services/groupReply.js`（`runGroupReplyRound`／`pickReplyTargets`／`findPendingReplyTargets`），送出與重新回覆共用。
+
+| 檔案 | 改動 |
+|---|---|
+| `services/chatEngine.js` | `generateCapsuleLetter`：補 `c`、catch 加 `logError`、maxTokens 2000 |
+| `services/groupReply.js` | **新增**：群組回覆一輪的共用流程與目標判斷 |
+| `views/GroupRoomView.vue` | 改用共用流程；新增重新回覆提示列（沿用主題變數、按鈕 ≥ 44px） |
+| `services/__tests__/capsuleLetter.test.js` | **新增** 4 項（修前 3 項失敗、修後全過） |
+| `services/__tests__/groupReply.test.js` | **新增** 10 項：失敗提示、只重跑失敗者、不重複存使用者訊息、自動重試規則、重新進入判斷 |
+
+**未做（待使用者決定）**：群組編輯重發／長按選單、輸入草稿保存、聊天搜尋放寬簡繁與標點。
 
 ---
 ## 🎨 當前技術棧（Vue 版現況）
