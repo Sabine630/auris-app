@@ -1,7 +1,7 @@
 # 🎨 Auris 完整開發進度總覽
 
 **最後更新**：2026-12-28
-**當前版本**：P141（模型清單不再自動送金鑰、群組重複回覆）
+**當前版本**：P142（日記讀當天整段對話、自動日記寫昨天）
 **狀態**：上線後持續優化中
 
 ---
@@ -2139,7 +2139,7 @@ if (mmdd(char.birthday) === today) parts.push('今天是「' + char.name + '」�
 **未做**：簡繁互搜；聊天室虛擬捲動（6000 則全部渲染，開聊天室在 4x 節流約 2 秒）；Android 實機驗證。
 
 ---
-### P141 模型清單不自動送金鑰＋群組重複回覆（2026-12-28，當前版本）
+### P141 模型清單不自動送金鑰＋群組重複回覆（2026-12-28）
 
 **動機**：P138 資安審查擋下——模型清單在切換服務商／改金鑰／改位址 700ms 後會「自動」帶金鑰向外抓。舊金鑰會被送到別家（切換服務商）、打到一半的自訂位址會收到金鑰、Vertex 的 service account JSON 可能被當 Bearer 送出。另：離開群組時那一輪還在跑，回來後顯示「還沒有人回覆」，按「重新回覆」會讓同一角色回兩次。
 
@@ -2161,6 +2161,27 @@ if (mmdd(char.birthday) === today) parts.push('今天是「' + char.name + '」�
 | `assets/main.css` | 按鈕樣式 |
 | 公告四處 | 同步 P141，第 4 項改為「按更新清單」 |
 | `__tests__/useModelList.test.js`、`modelCatalog.test.js`、`groupReply.test.js` | 改寫／新增（修前 13 項失敗） |
+
+---
+### P142 日記讀「那一天」的整段對話（2026-12-28，當前版本）
+
+**動機**：日記只寫到最後幾句——`generateDiary` 把最近 8 則（每則前 60 字、不看日期）當「今天的對話」；自動日記又在當天第一次開 App 就寫，標成今天，實際寫的是前一天或更早的事。
+
+**做法**
+- 新增 `services/diaryDay.js`（純函式、不碰資料庫）：`messagesOfDay`（以本地日曆日過濾、依時間排序，略過觸碰／圖片／空白／非 user·assistant，角色回覆套 `stripMetaLeak`）、`pickDayChat`（每則最多 200 字、總共約 6000 字；超過就從早到晚均勻挑選、頭尾必留；以 code point 截斷不切壞 emoji）、`chooseDiaryTarget`（決定寫哪天）。
+- **自動日記寫「昨天」**：日期欄、prompt 的日期與星期、對話範圍都是昨天；去重看「昨天是否已有日記」；仍是每天最多一次、全部跑完才寫 `last_auto_gen_date`。
+- **手動寫「今天」**；今天還沒對話、昨天有對話且昨天沒日記時改寫昨天（提示「今天還沒聊天，這篇會寫昨天的日記」）；今天已有日記維持原提示。通知文字依實際寫的日子顯示「寫了今天／昨天的日記」。
+- 該日沒有對話：prompt 明說沒有聊天、不可編造，不再拿舊對話充數。
+- 文字：CharEditView 自動日記說明、日記頁按鈕與空狀態提示改為符合行為。不改資料庫結構、既有日記不動；`generateDream`、群組不動。
+- 額度影響：長對話最多送約 6000 字對話（改前最多 480 字），日記 prompt 輸入約增加 1～2K tokens／篇。
+
+| 檔案 | 改動 |
+|---|---|
+| `services/diaryDay.js` | **新增** |
+| `services/contentEngine.js` | `generateDiary` 改讀當天對話、新增 `resolveDiaryTarget` |
+| `App.vue` | `runDailyAutoGen` 日記改寫昨天並以昨天去重 |
+| `views/DiaryView.vue`、`views/CharEditView.vue` | 手動流程與提示文字 |
+| `services/__tests__/diaryDay.test.js`、`contentEngine.test.js` | 新增 |
 
 ---
 ## 🎨 當前技術棧（Vue 版現況）
