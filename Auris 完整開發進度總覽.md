@@ -1,7 +1,7 @@
 # 🎨 Auris 完整開發進度總覽
 
 **最後更新**：2026-12-28
-**當前版本**：P140（聊天搜尋改版）
+**當前版本**：P141（模型清單不再自動送金鑰、群組重複回覆）
 **狀態**：上線後持續優化中
 
 ---
@@ -2060,7 +2060,7 @@ if (mmdd(char.birthday) === today) parts.push('今天是「' + char.name + '」�
 
 **做法**
 - **單一來源**：新增 `services/modelCatalog.js`，內建清單（五個供應商）收斂於此，兩個畫面共用，不再各抄一份。
-- **動態抓清單**：選了供應商且有金鑰（debounce 700ms）時，向供應商的模型端點抓可用模型——OpenAI 相容 `{base}/models`（Bearer）、Anthropic `{base}/models?limit=1000`（`x-api-key`）、Google 走相容端點 `{base}/models`（去 `models/` 前綴）、OpenRouter `{base}/models`；**尊重使用者自訂 api_base**。Vertex 維持內建清單。
+- **動態抓清單**（P141 起改為按「更新清單」才抓，見 P141；原本的 700ms 自動抓已移除）：向供應商的模型端點抓可用模型——OpenAI 相容 `{base}/models`（Bearer）、Anthropic `{base}/models?limit=1000`（`x-api-key`）、Google 走相容端點 `{base}/models`（去 `models/` 前綴）、OpenRouter `{base}/models`；**尊重使用者自訂 api_base**。Vertex 維持內建清單。
 - **安靜退回**：離線／CORS／金鑰錯／逾時（8 秒）／回非 JSON／格式不符一律回 `null`，畫面照常用內建清單；不彈錯、不寫診斷（金鑰與位址不外洩到任何紀錄）。結果只在記憶體快取 10 分鐘；換供應商會丟棄舊清單，並以序號丟棄過期回應。Demo 模式不外連。
 - **過濾非聊天模型**：黑名單擋 embedding／tts／whisper／image／imagen／veo／video／moderation／realtime／audio／instruct／微調款（`ft:`）等；官方預設端點另加白名單（openai: gpt-/oN/chatgpt-、anthropic: claude-、google: gemini/gemma），自訂代理只套黑名單；OpenRouter 另看 `output_modalities`（需含文字、不含圖片／音訊）。
 - **合併規則**（`mergeModelList`）：內建款（有在動態清單內者，保留中文說明與順序）→ 其餘動態款（最多 60 筆，有 `created` 則新到舊）→ **使用者目前選的模型一律保留**；「自訂」輸入保留不變。API 設定頁若已存的自訂 ID 出現在動態清單，載入後自動改選清單項目。
@@ -2103,7 +2103,7 @@ if (mmdd(char.birthday) === today) parts.push('今天是「' + char.name + '」�
 **未做（待使用者決定）**：群組編輯重發／長按選單、輸入草稿保存、聊天搜尋放寬簡繁與標點。
 
 ---
-### P140 聊天搜尋改版（2026-12-28，當前版本）
+### P140 聊天搜尋改版（2026-12-28）
 
 **動機**：使用者回報某個聊了四個多月的角色「搜什麼都停在某一個我傳的訊息」；補充例子：剛送出「沒事」立刻搜「沒事」，沒停在最新那則、跳到舊訊息。
 
@@ -2137,6 +2137,30 @@ if (mmdd(char.birthday) === today) parts.push('今天是「' + char.name + '」�
 | `services/__tests__/chatSearch.test.js` | **新增** 20 項 |
 
 **未做**：簡繁互搜；聊天室虛擬捲動（6000 則全部渲染，開聊天室在 4x 節流約 2 秒）；Android 實機驗證。
+
+---
+### P141 模型清單不自動送金鑰＋群組重複回覆（2026-12-28，當前版本）
+
+**動機**：P138 資安審查擋下——模型清單在切換服務商／改金鑰／改位址 700ms 後會「自動」帶金鑰向外抓。舊金鑰會被送到別家（切換服務商）、打到一半的自訂位址會收到金鑰、Vertex 的 service account JSON 可能被當 Bearer 送出。另：離開群組時那一輪還在跑，回來後顯示「還沒有人回覆」，按「重新回覆」會讓同一角色回兩次。
+
+**一、金鑰只在使用者能預期的時候送出**
+- `useModelList` 移除自動抓：切服務商／改金鑰／改位址只做「作廢進行中請求（seq＋abort）、清掉舊清單、退回內建」，**不發任何請求**。
+- 只有兩種情況會送：(a) API 設定頁載入完成時，用「已儲存」的 provider＋base＋key 一次讀齊後抓一次（`loadSaved`；讀取途中使用者動過任何欄位就不抓）；(b) 使用者按「更新清單」（`refresh`）。
+- API 設定頁與 Onboarding 都有「更新清單」按鈕：沒金鑰／Vertex 時停用或不顯示；抓的時候顯示「更新中…」；失敗只顯示「抓不到清單，先用內建的」（不顯示金鑰與原始回應）；按鈕下小字「會用上面的金鑰向 {網域} 查詢」。
+- `buildModelListRequest` 新增：金鑰（trim）以 `{` 開頭且非 vertex → 回 `null`（所有路徑都擋）；位址不是 http(s) 網址 → `null`。新增 `describeModelListTarget`、`looksLikeJsonKey`。
+- 審計其他送金鑰處：`testApi` 只由「測試連線」按鈕觸發（使用者主動）；聊天／背景任務送往「已儲存的服務商與位址」屬設計行為；除模型清單外，沒有其他在使用者未按鈕、也未儲存的情況下自動送出金鑰的路徑。
+
+**二、群組重複回覆**：`services/groupReply.js` 新增模組層級輪次登記（`trackRound`／`getActiveRound`）。`GroupRoomView` 的送出與重新回覆整輪登記；離開頁面**不中斷**那一輪（中斷會丟訊息）。重新進入同群組時若該輪還在跑：不顯示「重新回覆」、輸入鎖定，等那一輪結束後重載訊息，只對實際失敗的人顯示提示列。
+
+| 檔案 | 改動 |
+|---|---|
+| `services/modelCatalog.js` | JSON 金鑰／非法位址擋下、`describeModelListTarget`、`looksLikeJsonKey` |
+| `composables/useModelList.js` | 重寫：不自動抓；`refresh`／`loadSaved`／`failed`／`canRefresh`／`targetHost` |
+| `views/ApiView.vue`、`views/OnboardingView.vue` | 「更新清單」按鈕、失敗與目的地提示；ApiView 載入改走 `loadSaved` |
+| `views/GroupRoomView.vue`、`services/groupReply.js` | 輪次登記，重新進入不重複回覆 |
+| `assets/main.css` | 按鈕樣式 |
+| 公告四處 | 同步 P141，第 4 項改為「按更新清單」 |
+| `__tests__/useModelList.test.js`、`modelCatalog.test.js`、`groupReply.test.js` | 改寫／新增（修前 13 項失敗） |
 
 ---
 ## 🎨 當前技術棧（Vue 版現況）

@@ -8,7 +8,7 @@ vi.mock('../diag.js', () => ({ logError: vi.fn(), sanitizeCode: (s) => s }));
 
 const {
   BUILTIN_MODELS, getBuiltinModels, isChatModelId, parseModelListResponse, mergeModelList,
-  buildModelListRequest, fetchProviderModels, clearModelListCache, MAX_EXTRA_MODELS,
+  buildModelListRequest, describeModelListTarget, fetchProviderModels, clearModelListCache, MAX_EXTRA_MODELS,
 } = await import('../modelCatalog.js');
 const { isReasoningModel } = await import('../api.js');
 
@@ -56,6 +56,19 @@ describe('buildModelListRequest', () => {
   it('沒金鑰或 vertex 不發請求', () => {
     expect(buildModelListRequest('openai', '  ', '')).toBeNull();
     expect(buildModelListRequest('vertex', '{"a":1}', '')).toBeNull();
+  });
+  it('金鑰看起來是 JSON（trim 後以 { 開頭）時，任何非 Vertex 服務商都不送', () => {
+    const sa = '  {"type":"service_account","private_key":"-----BEGIN PRIVATE KEY-----abcdef"}';
+    for (const p of ['openai', 'anthropic', 'google', 'openrouter']) expect(buildModelListRequest(p, sa, '')).toBeNull();
+  });
+  it('位址不是合法的 http(s) 網址就不送', () => {
+    expect(buildModelListRequest('openai', KEY, 'not a url')).toBeNull();
+    expect(buildModelListRequest('openai', KEY, 'ftp://x.test/v1')).toBeNull();
+  });
+  it('describeModelListTarget：顯示實際會送往的網域', () => {
+    expect(describeModelListTarget('openai', '')).toBe('api.openai.com');
+    expect(describeModelListTarget('anthropic', 'https://proxy.test:8443/v1')).toBe('proxy.test');
+    expect(describeModelListTarget('openrouter', '')).toBe('openrouter.ai');
   });
 });
 

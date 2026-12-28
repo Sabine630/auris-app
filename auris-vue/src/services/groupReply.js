@@ -103,3 +103,21 @@ export function retryNoticeText(names, kind = 'failed') {
   if (kind === 'pending') return '這則訊息還沒有人回覆';
   return `${list}沒有回覆成功`;
 }
+
+// P141：進行中的回覆輪次登記（模組層級，離開群組頁面後仍存在）。
+// 離開頁面不會中斷那一輪（中斷會丟掉還沒回完的訊息），所以重新進入同一群組時要知道「還在跑」，
+// 此時不能顯示「重新回覆」（否則會跟背景那輪對同一角色重複回覆、重複花錢）。
+const activeRounds = new Map();
+
+// 登記一輪（promise 解析為「沒回成功的成員陣列」）。結束後自動除名；回傳原 promise。
+export function trackRound(groupId, promise) {
+  const safe = Promise.resolve(promise).catch(() => []);
+  activeRounds.set(groupId, safe);
+  safe.then(() => { if (activeRounds.get(groupId) === safe) activeRounds.delete(groupId); });
+  return promise;
+}
+
+// 該群組目前進行中的輪次（沒有則 null）；解析值＝那一輪沒回成功的成員陣列。
+export function getActiveRound(groupId) {
+  return activeRounds.get(groupId) || null;
+}

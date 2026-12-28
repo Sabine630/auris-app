@@ -48,6 +48,12 @@
     </div>
 
     <div class="sg-label">選擇模型<span v-if="modelsLoading" style="font-weight:300;color:var(--text-3)">　載入供應商清單中…</span></div>
+    <div v-if="apiProvider !== 'vertex'" class="model-refresh">
+      <button class="btn-secondary model-refresh-btn" data-testid="refresh-models" :disabled="!canRefresh || modelsLoading" @click="refreshModels">{{ modelsLoading ? '更新中…' : '更新清單' }}</button>
+      <div v-if="modelsFailed" class="form-hint" data-testid="refresh-failed" style="color:var(--text-2)">抓不到清單，先用內建的</div>
+      <div v-if="canRefresh" class="form-hint" data-testid="refresh-hint">會用上面的金鑰向 {{ modelsHost }} 查詢</div>
+      <div v-else class="form-hint">填好金鑰後，可按「更新清單」列出你能用的模型</div>
+    </div>
     <div class="sg" style="margin-bottom:8px">
       <div id="model-list">
         <div v-for="m in availableModels" :key="m.id" class="model-opt" :class="{ sel: apiModel === m.id }" @click="apiModel = m.id; customModel = ''">
@@ -89,9 +95,9 @@ const apiBase = ref('');
 const isTesting = ref(false);
 const customModel = ref('');
 
-// 模型清單：內建清單在 services/modelCatalog.js（單一來源）；有金鑰時另向供應商動態抓，
-// 抓不到安靜退回內建，已選模型不會被洗掉（P138）。
-const { models: availableModels, loading: modelsLoading } = useModelList({
+// 模型清單：內建清單在 services/modelCatalog.js（單一來源）；金鑰只在「頁面載入（用已儲存設定）」與「按更新清單」時送出，
+// 抓不到退回內建，已選模型不會被洗掉（P138）。
+const { models: availableModels, loading: modelsLoading, failed: modelsFailed, canRefresh, targetHost: modelsHost, refresh: refreshModels, loadSaved } = useModelList({
   provider: () => apiProvider.value,
   apiKey: () => apiKey.value,
   apiBase: () => apiBase.value,
@@ -128,17 +134,29 @@ const defaultBase = computed(() => {
 });
 
 onMounted(async () => {
-  apiProvider.value = (await getSetting('api_provider')) || 'openai';
-  apiKey.value = (await getSetting('api_key')) || '';
-  apiBase.value = (await getSetting('api_base')) || '';
-  const builtin = getBuiltinModels(apiProvider.value);
-  const savedModel = (await getSetting('api_model')) || builtin[0].id;
-  if (builtin.find(m => m.id === savedModel)) {
-    apiModel.value = savedModel;
-  } else {
-    apiModel.value = '__custom__';
-    customModel.value = savedModel;
-  }
+  // 一次讀齊已儲存的 provider＋base＋key；讀取途中使用者若動過任何欄位就不套用、不抓。
+  const done = await loadSaved(
+    async () => ({
+      provider: (await getSetting('api_provider')) || 'openai',
+      apiKey: (await getSetting('api_key')) || '',
+      apiBase: (await getSetting('api_base')) || '',
+      model: await getSetting('api_model'),
+    }),
+    (saved) => {
+      apiProvider.value = saved.provider;
+      apiKey.value = saved.apiKey;
+      apiBase.value = saved.apiBase;
+      const builtin = getBuiltinModels(saved.provider);
+      const savedModel = saved.model || builtin[0].id;
+      if (builtin.find(m => m.id === savedModel)) {
+        apiModel.value = savedModel;
+      } else {
+        apiModel.value = '__custom__';
+        customModel.value = savedModel;
+      }
+    },
+  );
+  void done;
 });
 
 function onProviderChange() {

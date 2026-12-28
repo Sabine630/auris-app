@@ -36,7 +36,12 @@
           <div class="ob-hint" id="ob-key-hint">{{ providerHint }}</div>
           <input class="ob-input" id="ob-api-key" type="password" v-model="apiKey" placeholder="貼上你的 API 金鑰">
           <div class="ob-hint" style="margin-top:4px">金鑰只存在你的裝置上，不會上傳任何伺服器。</div>
-          <select class="ob-input" style="margin-top:12px; background:var(--surface2); cursor:pointer;" v-model="apiModel">
+          <div style="margin-top:12px">
+            <button class="ob-refresh-btn" data-testid="refresh-models" :disabled="!canRefresh || modelsLoading" @click="refreshModels">{{ modelsLoading ? '更新中…' : '更新清單' }}</button>
+            <div v-if="modelsFailed" class="ob-hint" data-testid="refresh-failed" style="margin-top:4px">抓不到清單，先用內建的</div>
+            <div v-if="canRefresh" class="ob-hint" data-testid="refresh-hint" style="margin-top:4px">會用上面的金鑰向 {{ modelsHost }} 查詢</div>
+          </div>
+          <select class="ob-input" style="margin-top:8px; background:var(--surface2); cursor:pointer;" v-model="apiModel">
             <option v-for="m in availableModels" :key="m.id" :value="m.id">{{ m.name }} - {{ m.desc }}</option>
           </select>
         </div>
@@ -107,10 +112,10 @@ const charEmoji = ref('🌸');
 
 const emojis = ['🌸','🦊','🐺','🐱','🐰','🐻','🌿','🌙'];
 
-// 內建清單在 services/modelCatalog.js（與 API 設定頁共用）；填入金鑰後另向供應商抓可用模型，
-// 抓不到安靜退回內建（P138）。
+// 內建清單在 services/modelCatalog.js（與 API 設定頁共用）；按「更新清單」才會用金鑰向供應商抓可用模型（P141），
+// 抓不到退回內建。
 const apiModel = ref(getBuiltinModels(apiProvider.value)[0].id);
-const { models: availableModels } = useModelList({
+const { models: availableModels, loading: modelsLoading, failed: modelsFailed, canRefresh, targetHost: modelsHost, refresh: refreshModels } = useModelList({
   provider: () => apiProvider.value,
   apiKey: () => apiKey.value,
   selected: () => apiModel.value,

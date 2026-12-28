@@ -5,13 +5,13 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
 
-      <div class="ann-badge">P140 更新公告</div>
+      <div class="ann-badge">P141 更新公告</div>
 
       <div class="ann-pages">
         <transition name="ann-slide" mode="out-in">
           <div class="ann-page" :key="page">
 
-            <!-- 第一頁：P140。修復與改進（P138 動態模型清單、P139 膠囊信／群組重新回覆、P140 搜尋改版） -->
+            <!-- 第一頁：P141。修復與改進（P138 動態模型清單、P139 膠囊信／群組重新回覆、P140 搜尋改版） -->
             <template v-if="page === 0">
               <div class="ann-title">修復與改進</div>
               <div class="ann-items">
@@ -28,8 +28,8 @@
                   <div class="ann-item-desc">角色沒回成功時，對話最下面會出現「重新回覆」，按了只有沒回的人會再回一次，不用重打字。</div>
                 </div>
                 <div class="ann-item">
-                  <div class="ann-item-title">模型清單會自動更新 🤖</div>
-                  <div class="ann-item-desc">在<b>設定 → API</b> 選好供應商、填好金鑰後，會自動列出你能用的模型，新模型不必再手動輸入名稱。抓不到時會用內建清單。<br><span style="opacity:.75">※ Vertex AI 目前仍使用內建清單。</span></div>
+                  <div class="ann-item-title">模型清單可以更新 🤖</div>
+                  <div class="ann-item-desc">在<b>設定 → API</b> 選好供應商、填好金鑰後，按「更新清單」就會列出你能用的模型，新模型不必再手動輸入名稱。抓不到時會用內建清單。<br><span style="opacity:.75">※ Vertex AI 目前仍使用內建清單。</span></div>
                 </div>
               </div>
             </template>
@@ -72,7 +72,7 @@
 
               <div class="ann-guide-section">
                 <div class="ann-guide-label">確認版本</div>
-                <div class="ann-guide-text">設定頁最底部顯示 <strong>P140</strong> 即為最新版</div>
+                <div class="ann-guide-text">設定頁最底部顯示 <strong>P141</strong> 即為最新版</div>
               </div>
 
               <div class="ann-guide-section">
@@ -107,7 +107,7 @@ import { ref } from 'vue';
 
 const emit = defineEmits(['close']);
 // 頁數集中在此：指示點與「下一頁／我知道了」都依它算，加頁時不會漏改其中一處。
-// P140 為「修復與改進」與「更新指引」兩頁。增減頁面時只改這個常數即可。
+// P141 為「修復與改進」與「更新指引」兩頁。增減頁面時只改這個常數即可。
 const PAGE_COUNT = 2;
 const page = ref(0);
 

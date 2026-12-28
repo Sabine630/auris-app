@@ -1,7 +1,7 @@
 // P139：群組「重新回覆」——回覆流程抽出後的行為測試。
 import { describe, expect, it, vi } from 'vitest';
 import {
-  findPendingReplyTargets, isTransientError, pickReplyTargets, retryNoticeText, runGroupReplyRound,
+  findPendingReplyTargets, isTransientError, pickReplyTargets, retryNoticeText, runGroupReplyRound, trackRound, getActiveRound,
 } from '../groupReply.js';
 
 const A = { id: 'a', name: '小明' };
@@ -116,5 +116,59 @@ describe('重新進入群組的判斷', () => {
   it('空對話、沒有成員 → 不顯示', () => {
     expect(findPendingReplyTargets([], members)).toBeNull();
     expect(findPendingReplyTargets([user('hi')], [])).toBeNull();
+  });
+});
+
+// P141：離開群組後那一輪還在跑，重新進入不能再顯示「重新回覆」（否則同一角色會回兩次）
+describe('進行中的回覆輪次登記', () => {
+  it('跑的時候查得到，結束後除名；解析值是沒回成功的成員', async () => {
+    let done;
+    const p = trackRound('g-run', new Promise(r => { done = r; }));
+    const active = getActiveRound('g-run');
+    expect(active).not.toBeNull();
+    done([A]);
+    await p;
+    await expect(active).resolves.toEqual([A]);
+    await Promise.resolve();
+    expect(getActiveRound('g-run')).toBeNull();
+  });
+
+  it('只影響同一個群組', async () => {
+    let done;
+    const p = trackRound('g-1', new Promise(r => { done = r; }));
+    expect(getActiveRound('g-2')).toBeNull();
+    done([]); await p;
+  });
+
+  it('那一輪丟錯也會除名，且等它的人拿到空陣列而不是例外', async () => {
+    const p = trackRound('g-err', Promise.reject(new Error('boom')));
+    const active = getActiveRound('g-err');
+    await expect(active).resolves.toEqual([]);
+    await p.catch(() => {});
+    await Promise.resolve();
+    expect(getActiveRound('g-err')).toBeNull();
+  });
+
+  it('重新進入情境：背景輪次未結束前沒有「待重新回覆」，結束後依實際結果決定', async () => {
+    // 模擬：使用者訊息已存、小明回完、小華還在回
+    const messages = { value: [{ id: 'u1', charId: 'user', content: '大家好', createdAt: 1 }] };
+    let release;
+    const gate = new Promise(r => { release = r; });
+    const generate = vi.fn(async (id) => {
+      if (id === 'b') await gate;
+      return { id: 'm_' + id, charId: id, content: 'hi', createdAt: 2 };
+    });
+    const round = trackRound('g-re', runGroupReplyRound({
+      targets: [A, B], groupId: 'g-re', messages, generate,
+      setTyping: () => {}, sleep: async () => {}, gap: () => 0,
+    }));
+    // 重新進入：頁面用 getActiveRound 判斷，此時應該有進行中的輪次（→ 不跑 findPendingReplyTargets）
+    expect(getActiveRound('g-re')).not.toBeNull();
+    release();
+    const failed = await getActiveRound('g-re');
+    await round;
+    expect(failed).toEqual([]);               // 都成功 → 不該出現重新回覆
+    expect(generate).toHaveBeenCalledTimes(2); // 每人只回一次
+    expect(getActiveRound('g-re')).toBeNull();
   });
 });
