@@ -121,7 +121,7 @@ describe('組字與防抖', () => {
     expect(run).not.toHaveBeenCalled();
     vi.advanceTimersByTime(100);
     expect(run).toHaveBeenCalledTimes(1);
-    expect(run).toHaveBeenCalledWith('蘋果');
+    expect(run).toHaveBeenCalledWith('蘋果', { composing: false });
     vi.useRealTimers();
   });
 
@@ -129,16 +129,16 @@ describe('組字與防抖', () => {
     const { run, s } = setup();
     s.input('晚安');
     vi.advanceTimersByTime(250);
-    expect(run).toHaveBeenLastCalledWith('晚安');
+    expect(run).toHaveBeenLastCalledWith('晚安', { composing: false });
     s.compositionStart();
     s.input('晚安ㄎ', true);
     s.input('晚安咖', true);
-    vi.advanceTimersByTime(1000);
-    expect(run).toHaveBeenCalledTimes(1); // 組字中沒有再搜
+    vi.advanceTimersByTime(499);
+    expect(run).toHaveBeenCalledTimes(1); // 組字中 500ms 內不搜、也不用舊字搜
     s.compositionEnd('晚安咖啡');
     vi.advanceTimersByTime(200);
     expect(run).toHaveBeenCalledTimes(2);
-    expect(run).toHaveBeenLastCalledWith('晚安咖啡');
+    expect(run).toHaveBeenLastCalledWith('晚安咖啡', { composing: false });
     vi.useRealTimers();
   });
 
@@ -170,17 +170,96 @@ describe('Enter／搜尋鍵（使用者回報：剛送出「沒事」立刻搜�
     expect(searchEnterAction(null)).toBe('ignore');
   });
 
-  it('flush：Enter 時不等防抖立刻搜；組字中不搜', () => {
+  it('commit：Enter／失焦時不等防抖立刻搜，防抖計時被取消', () => {
     vi.useFakeTimers();
     const run = vi.fn();
     const s = createSearchScheduler(run, 200);
     s.input('沒事');
-    s.flush();
-    expect(run).toHaveBeenCalledWith('沒事');
+    s.commit('沒事');
+    expect(run).toHaveBeenCalledWith('沒事', { composing: false });
     vi.advanceTimersByTime(500);
-    expect(run).toHaveBeenCalledTimes(1); // 防抖計時已被取消，不會重複搜
-    s.compositionStart(); s.input('沒事ㄉ', true); s.flush();
     expect(run).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+});
+
+describe('組字卡住（Android 鍵盤不送 compositionend）', () => {
+  const setup = () => { vi.useFakeTimers(); const run = vi.fn(() => true); return { run, s: createSearchScheduler(run, 200) }; };
+
+  it('組字中停住 500ms → 用當下文字搜一次（不是舊字）', () => {
+    const { run, s } = setup();
+    s.input('晚安'); vi.advanceTimersByTime(200);
+    s.compositionStart();
+    s.input('咖啡', true); // 此時輸入框文字已是新字
+    vi.advanceTimersByTime(499);
+    expect(run).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    expect(run).toHaveBeenLastCalledWith('咖啡', { composing: true });
+    vi.useRealTimers();
+  });
+
+  it('組字中持續輸入會重新計時（打字中不搜）', () => {
+    const { run, s } = setup();
+    s.compositionStart();
+    s.input('a', true); vi.advanceTimersByTime(400);
+    s.input('ab', true); vi.advanceTimersByTime(400);
+    expect(run).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(100);
+    expect(run).toHaveBeenCalledWith('ab', { composing: true });
+    vi.useRealTimers();
+  });
+
+  it('沒有 compositionend 直接失焦 → commit 立刻用當下文字搜', () => {
+    const { run, s } = setup();
+    s.compositionStart(); s.input('蘋果派', true);
+    s.commit('蘋果派');
+    expect(run).toHaveBeenCalledWith('蘋果派', { composing: false });
+    expect(s.composing).toBe(false);
+    vi.advanceTimersByTime(2000);
+    expect(run).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it('compositionend 遲到：同樣文字不重複搜，只讓呼叫端收尾（不重設已點開的那一筆）', () => {
+    const { run, s } = setup();
+    s.compositionStart(); s.input('蘋果', true);
+    vi.advanceTimersByTime(500); // 組字中停住 → 已搜
+    expect(run).toHaveBeenCalledTimes(1);
+    s.compositionEnd('蘋果'); vi.advanceTimersByTime(200);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run).toHaveBeenLastCalledWith('蘋果', { composing: false, skipped: true });
+    vi.useRealTimers();
+  });
+
+  it('compositionend 遲到且文字已變：用新字搜，不會被先前的舊字蓋掉', () => {
+    const { run, s } = setup();
+    s.compositionStart(); s.input('蘋', true);
+    vi.advanceTimersByTime(500);
+    s.input('蘋果', true);
+    s.compositionEnd('蘋果'); vi.advanceTimersByTime(200);
+    expect(run.mock.calls.map(c => c[0])).toEqual(['蘋', '蘋果']);
+    vi.useRealTimers();
+  });
+
+  it('組字中搜不到（run 回 false）不記為已搜；之後正式搜仍會執行', () => {
+    vi.useFakeTimers();
+    const run = vi.fn((v, info) => (info.composing ? false : true));
+    const s = createSearchScheduler(run, 200);
+    s.compositionStart(); s.input('ㄎㄚ', true);
+    vi.advanceTimersByTime(500);
+    expect(run).toHaveBeenLastCalledWith('ㄎㄚ', { composing: true });
+    s.commit('ㄎㄚ');
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run).toHaveBeenLastCalledWith('ㄎㄚ', { composing: false });
+    vi.useRealTimers();
+  });
+
+  it('輸入事件明說已不在組字（isComposing=false）→ 以事件為準，走一般防抖', () => {
+    const { run, s } = setup();
+    s.compositionStart(); // compositionend 沒來
+    s.input('abc', false);
+    vi.advanceTimersByTime(200);
+    expect(run).toHaveBeenCalledWith('abc', { composing: false });
     vi.useRealTimers();
   });
 });

@@ -6,13 +6,13 @@
     </svg>
     <input class="chat-search-in" ref="inputEl" :value="query" @input="onInput"
       @compositionstart="onCompStart" @compositionend="onCompEnd" @focus="onFocus"
-      @keydown="onKeydown" placeholder="搜尋這段對話…" enterkeyhint="search" />
+      @keydown="onKeydown" @blur="onBlur" placeholder="搜尋這段對話…" enterkeyhint="search" />
     <span class="chat-search-count" data-testid="search-count">{{ countText }}</span>
     <template v-if="view === 'view'">
-      <div class="chat-search-nav" :class="{ dis: idx <= 0 }" @click="prev" title="較新一則" data-testid="search-prev">
+      <div class="chat-search-nav" :class="{ dis: idx >= results.length - 1 }" @click="older" title="較舊一則" data-testid="search-older">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
       </div>
-      <div class="chat-search-nav" :class="{ dis: idx >= results.length - 1 }" @click="next" title="較舊一則" data-testid="search-next">
+      <div class="chat-search-nav" :class="{ dis: idx <= 0 }" @click="newer" title="較新一則" data-testid="search-newer">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
       </div>
       <div class="chat-search-btn" @click="backToList" data-testid="search-back-list">清單</div>
@@ -98,36 +98,44 @@ const rows = computed(() => {
 // ── 輸入：組字中不搜、打完停 200ms 才搜 ──
 const scheduler = createSearchScheduler(runSearch, 200);
 
-function runSearch(value) {
+function runSearch(value, info = {}) {
+  if (info.skipped) { query.value = value; pending.value = false; return true; } // 結果已是最新：不重搜、不重設已點開的那一筆
+  const found = searchMessages(props.messages, value, foldCache);
+  // 組字中（半成品如注音）搜不到：維持原本畫面，不顯示「找不到」
+  if (info.composing && !found.length) return false;
   query.value = value;
-  results.value = searchMessages(props.messages, value, foldCache);
+  results.value = found;
   idx.value = 0;
   shown.value = 30;
   pending.value = false;
+  return true;
 }
 
 function onInput(e) {
-  if (e.isComposing) return; // 組字中：不動結果、不顯示搜尋中，等 compositionend
+  if (e.isComposing) { scheduler.input(e.target.value, true); return; } // 組字中：不動畫面，停住 500ms 才用當下文字搜
   query.value = e.target.value;
   view.value = 'list';
   pending.value = !!e.target.value.trim();
-  if (!pending.value) { results.value = []; scheduler.cancel(); return; }
-  scheduler.input(e.target.value, e.isComposing);
+  if (!pending.value) { results.value = []; scheduler.reset(); return; }
+  scheduler.input(e.target.value, false);
 }
 function onCompStart() { scheduler.compositionStart(); }
-function onCompEnd(e) {
-  query.value = e.target.value;
-  pending.value = !!e.target.value.trim();
+function onCompEnd(e) { // 可能遲到或沒來；相同文字不會重複搜
   scheduler.compositionEnd(e.target.value);
 }
 function onFocus() { if (view.value === 'view') backToList(); }
+// 失焦：不論有沒有收到 compositionend，立刻用當下文字搜
+function onBlur(e) {
+  const v = e.target.value;
+  if (!v.trim()) return;
+  scheduler.commit(v);
+}
 
-// Enter／鍵盤搜尋鍵：只收鍵盤、立刻出清單，不跳到任何一則；輸入法確認選字的 Enter 不處理。
+// Enter／鍵盤搜尋鍵：只收鍵盤、立刻出清單，不跳到任何一則；輸入法確認選字的 Enter 不處理（不收鍵盤）。
 function onKeydown(e) {
   if (searchEnterAction(e) !== 'dismiss') return;
   e.preventDefault();
-  scheduler.flush();
-  inputEl.value?.blur();
+  inputEl.value?.blur(); // 失焦會觸發 onBlur → 立刻搜
 }
 
 // ── 跳到某一筆：直接定位（不 smooth）、標色；鍵盤收起後再校正一次 ──
@@ -161,8 +169,9 @@ function jump(retry = false) {
   }));
 }
 
-function prev() { if (idx.value > 0) { idx.value--; jump(); } }                              // 較新一則
-function next() { if (idx.value < results.value.length - 1) { idx.value++; jump(); } }       // 較舊一則
+// 對話由上往下、舊到新：往上＝較舊一則（計數增加），往下＝較新一則（計數減少）
+function older() { if (idx.value < results.value.length - 1) { idx.value++; jump(); } }
+function newer() { if (idx.value > 0) { idx.value--; jump(); } }
 
 function backToList() {
   clearTimeout(jumpTimer);

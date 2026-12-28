@@ -103,28 +103,42 @@ export function makeSnippet(content, query, radius = 18) {
   };
 }
 
-// 輸入排程：組字中（IME composing）不搜；打完停 delay 毫秒才搜；組字結束時重新排程。
-// run(value) 由呼叫端提供。回傳的物件可在關閉搜尋時 cancel。
-export function createSearchScheduler(run, delay = 200, timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id) }) {
+// 輸入排程：
+// - 一般輸入：打完停 delay 毫秒才搜。
+// - 組字中（IME composing）：不用舊字、也不等 compositionend——有些 Android 鍵盤（Gboard、三星鍵盤打英文、
+//   選字後還留底線）會一直停在組字狀態到空白／收鍵盤／失焦才送 compositionend，所以組字中停住
+//   composingIdle 毫秒就用「當下輸入框的文字」搜一次（run 第二參數 { composing: true }，呼叫端據此不顯示「找不到」）。
+// - commit(value)：失焦、Enter／搜尋鍵時立刻用當下文字搜，不論有沒有收到 compositionend。
+// - 相同文字不重複搜（compositionend 遲到、失焦又跟著觸發時，不會重設使用者已點開的那一筆）。
+// run(value, info) 的 info.skipped 為真時表示結果已是最新（不要重設位置）。run 回傳 false 表示「沒套用」（例如組字中搜不到），此時不記為已搜過。
+export function createSearchScheduler(run, delay = 200, timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id) }, composingIdle = 500) {
   let timer = null;
   let composing = false;
   let latest = '';
-  const fire = () => { timer = null; run(latest); };
-  const schedule = () => {
-    if (timer != null) timers.clear(timer);
-    timer = timers.set(fire, delay);
+  let lastRun = null;
+  const clearTimer = () => { if (timer != null) { timers.clear(timer); timer = null; } };
+  const exec = (isComposing) => {
+    timer = null;
+    const key = foldQuery(latest);
+    if (key === lastRun) { run(latest, { composing: isComposing, skipped: true }); return; } // 相同文字：只讓呼叫端收尾，不重搜
+    const applied = run(latest, { composing: isComposing });
+    if (applied !== false) lastRun = key;
   };
+  const arm = (ms, isComposing) => { clearTimer(); timer = timers.set(() => exec(isComposing), ms); };
   return {
     input(value, isComposing = false) {
       latest = value;
-      if (isComposing || composing) return; // 組字中：不用舊字也不用半成品搜尋
-      schedule();
+      if (!isComposing) composing = false; // 事件明說已不在組字：以事件為準（compositionend 可能不會來）
+      if (isComposing || composing) arm(composingIdle, true);
+      else arm(delay, false);
     },
-    compositionStart() { composing = true; if (timer != null) { timers.clear(timer); timer = null; } },
-    compositionEnd(value) { composing = false; latest = value; schedule(); },
-    // Enter／搜尋鍵：不等防抖，立刻用目前文字搜（組字中不搜）
-    flush() { if (composing) return; if (timer != null) { timers.clear(timer); timer = null; } run(latest); },
-    cancel() { if (timer != null) { timers.clear(timer); timer = null; } composing = false; },
+    compositionStart() { composing = true; clearTimer(); },
+    compositionEnd(value) { composing = false; latest = value; arm(delay, false); },
+    // 失焦／Enter／搜尋鍵：立刻用當下文字搜
+    commit(value) { composing = false; latest = value; clearTimer(); exec(false); },
+    // 輸入框被清空時呼叫，下次相同文字才會重新搜
+    reset() { clearTimer(); lastRun = null; },
+    cancel() { clearTimer(); composing = false; lastRun = null; },
     get composing() { return composing; },
   };
 }
