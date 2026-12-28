@@ -18,7 +18,7 @@
     <div v-if="showGenPanel && globalStore.characters.length > 0" style="margin:8px 16px 0">
       <div v-if="genTargetChar" class="diary-gen-btn" @click="doGenerate" :style="isGenerating ? 'opacity:0.6;pointer-events:none' : ''">
         <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-        <span>{{ isGenerating ? '生成中…' : `為${genTargetChar.name}寫今天的日記` }}</span>
+        <span>{{ isGenerating ? '生成中…' : `為${genTargetChar.name}寫日記` }}</span>
       </div>
       <div v-else style="font-size:12px;color:var(--text-3);padding:8px 0">
         請先在上方選擇要生成日記的角色。
@@ -30,7 +30,7 @@
       <div v-if="filteredDiary.length === 0" class="bb-empty">
         <div class="bb-empty-ic"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg></div>
         <div class="bb-empty-ttl">{{ globalStore.characters.length === 0 ? '還沒有角色' : '還沒有日記' }}</div>
-        <div class="bb-empty-sub">{{ globalStore.characters.length === 0 ? '先新增一個角色，他才能寫日記' : '點右上角「＋ 生成」讓他寫今天的日記' }}</div>
+        <div class="bb-empty-sub">{{ globalStore.characters.length === 0 ? '先新增一個角色，他才能寫日記' : '點右上角「＋ 生成」讓他寫日記（寫的是當天的聊天；今天還沒聊會改寫昨天）' }}</div>
         <button v-if="globalStore.characters.length === 0" class="empty-cta" @click="$router.push('/char-manage')">＋ 新增角色</button>
       </div>
       <div v-else style="display:flex;flex-direction:column;gap:12px">
@@ -63,8 +63,8 @@
 import { ref, computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { globalStore } from '../store/index.js';
-import { dbAll, dbIdx } from '../services/db.js';
-import { generateDiary } from '../services/contentEngine.js';
+import { dbAll } from '../services/db.js';
+import { generateDiary, resolveDiaryTarget } from '../services/contentEngine.js';
 
 const route = useRoute();
 const diaryList = ref([]);
@@ -129,17 +129,17 @@ async function doGenerate() {
   if (!genTargetChar.value || isGenerating.value) return;
   const charId = genTargetChar.value.id;
 
-  // Check if already generated today
-  const today = (() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-${String(n.getDate()).padStart(2,'0')}`; })();
-  const existing = await dbIdx('diary', 'charId', charId);
-  if (existing.find(d => d.date === today)) {
+  // P142：手動寫今天；今天還沒聊、昨天有聊且沒日記時改寫昨天
+  const target = await resolveDiaryTarget(charId, 'manual');
+  if (target.blocked) {
     window.toast_('今天已經生成過日記了');
     return;
   }
+  if (target.switched) window.toast_('今天還沒聊天，這篇會寫昨天的日記');
 
   isGenerating.value = true;
   try {
-    const res = await generateDiary(charId);
+    const res = await generateDiary(charId, { mode: 'manual', target });
     if (res && res.entry) {
       diaryList.value.push(res.entry);
       if (res.truncated) window.toast_('⚠ 日記可能被截斷');

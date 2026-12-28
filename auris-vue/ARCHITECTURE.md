@@ -1,7 +1,7 @@
 # Auris — 架構規格說明
 
 > 維護這份文件的原則：每次新增頁面、服務、或重要設計決策時一起更新。  
-> 最後更新：2026-12-28（P141）
+> 最後更新：2026-12-28（P142）
 
 ---
 
@@ -568,6 +568,11 @@ P114 起 SettingsView 切換主題時同步 `auris-theme` localStorage；`index.
 ---
 
 ## 12. 版本更新紀錄
+
+### P142（2026-12-28）日記讀當天整段對話
+- 新增 `services/diaryDay.js`（純函式）：`messagesOfDay`／`pickDayChat`（每則 ≤200 字、總 ≤6000 字，超過均勻挑選頭尾必留）／`chooseDiaryTarget`／`yesterdayKey`。`contentEngine.generateDiary(charId, { mode, now, target })` 改讀目標日期的對話，新增 `resolveDiaryTarget(charId, mode)`。
+- `runDailyAutoGen` 的日記改寫「昨天」並以昨天去重；手動寫今天，今天沒聊且昨天有聊沒日記時改寫昨天。當天沒對話時 prompt 明說沒聊、不編造。
+- `runDailyAutoGen`（App.vue）：每日首次開啟時背景呼叫，自動日記對象為昨天。
 
 ### P141（2026-12-28）模型清單不再自動送金鑰、群組重複回覆
 - `useModelList` 重寫：供應商／金鑰／位址變動只作廢請求並退回內建清單，**不自動抓**；金鑰只在 `loadSaved`（頁面載入、用已儲存的三項設定）與 `refresh`（按「更新清單」）送出。`ApiView`／`OnboardingView` 加「更新清單」按鈕。

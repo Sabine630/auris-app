@@ -30,7 +30,7 @@ vi.mock('../chatEngine.js', () => ({
   timeAnchorLine: () => '7/17（星期五）下午 17:56',
 }));
 
-import { diaryLanguageRule, extractPostTags, generateDiary } from '../contentEngine.js';
+import { diaryLanguageRule, extractPostTags, generateDiary, resolveDiaryTarget } from '../contentEngine.js';
 
 beforeEach(() => {
   state.settings = {
@@ -94,6 +94,75 @@ describe('generateDiary 語言接線', () => {
 
     expect(systemPrompt).toContain('補充角色設定：習慣自然地中英夾雜。');
     expect(systemPrompt).toContain('只有角色設定明確要求多語混用');
+  });
+});
+
+describe('generateDiary 寫「那一天」（P142）', () => {
+  const NOW = new Date(2026, 6, 17, 9, 0);
+  const m = (d, h, role, content, i = 0) => ({ id: `m${d}${h}${i}`, charId: 'c1', role, content, createdAt: new Date(2026, 6, d, h, i).getTime() });
+  const sys = () => state.request.messages.find(x => x.role === 'system').content;
+
+  it('自動：日期、星期、對話都是昨天，不含今天與更早的對話；存成昨天的日期', async () => {
+    state.stores.messages = [m(15, 20, 'user', '前天的話'), m(16, 9, 'user', '昨天早上'), m(16, 22, 'assistant', '昨天晚上'), m(17, 8, 'user', '今天早上')];
+    const r = await generateDiary('c1', { mode: 'auto', now: NOW });
+    const p = sys();
+    expect(p).toContain('2026年7月16日，星期四');
+    expect(p).toContain('昨天和對方的對話內容');
+    expect(p).toContain('小晴：昨天早上');
+    expect(p).toContain('何思年：昨天晚上');
+    expect(p).not.toContain('前天的話');
+    expect(p).not.toContain('今天早上');
+    expect(p).toContain('寫昨天的日記');
+    expect(r.entry.date).toBe('2026-07-16');
+    expect(state.stores.notifications[0].text).toBe('寫了昨天的日記');
+  });
+
+  it('手動：寫今天，整天的對話都看得到（不只最後幾則）', async () => {
+    state.stores.messages = Array.from({ length: 30 }, (_, i) => m(17, 1 + (i % 20), i % 2 ? 'assistant' : 'user', `第${i}句`, i));
+    const r = await generateDiary('c1', { mode: 'manual', now: NOW });
+    const p = sys();
+    expect(p).toContain('2026年7月17日，星期五');
+    expect(p).toContain('第0句');
+    expect(p).toContain('第29句');
+    expect(r.entry.date).toBe('2026-07-17');
+    expect(r.total).toBe(30); expect(r.picked).toBe(30);
+    expect(state.stores.notifications[0].text).toBe('寫了今天的日記');
+  });
+
+  it('手動：今天沒聊、昨天有聊沒日記 → 寫昨天', async () => {
+    state.stores.messages = [m(16, 22, 'user', '昨晚的事')];
+    const t = await resolveDiaryTarget('c1', 'manual', NOW);
+    expect(t).toMatchObject({ dateKey: '2026-07-16', switched: true });
+    const r = await generateDiary('c1', { mode: 'manual', now: NOW });
+    expect(r.entry.date).toBe('2026-07-16');
+    expect(sys()).toContain('昨晚的事');
+  });
+
+  it('當天沒對話：不把舊對話當當天內容，prompt 明說沒聊、不可編造', async () => {
+    state.stores.messages = [m(10, 22, 'user', '十天前的秘密')];
+    await generateDiary('c1', { mode: 'manual', now: NOW });
+    const p = sys();
+    expect(p).not.toContain('十天前的秘密');
+    expect(p).toContain('今天你和對方沒有聊天');
+    expect(p).toContain('不可以編造對話');
+  });
+
+  it('自動去重：昨天已有日記 → resolveDiaryTarget 回 blocked', async () => {
+    state.stores.diary = [{ id: 'd1', charId: 'c1', date: '2026-07-16' }];
+    expect((await resolveDiaryTarget('c1', 'auto', NOW)).blocked).toBe(true);
+    state.stores.diary = [{ id: 'd1', charId: 'c1', date: '2026-07-17' }];
+    expect((await resolveDiaryTarget('c1', 'auto', NOW)).blocked).toBe(false);
+  });
+
+  it('超長對話：送出的字數有上限、頭尾都在', async () => {
+    state.stores.messages = Array.from({ length: 500 }, (_, i) => m(17, 0, i % 2 ? 'assistant' : 'user', `#${String(i).padStart(3, '0')}` + '話'.repeat(150), i % 60));
+    state.stores.messages.forEach((x, i) => { x.createdAt = new Date(2026, 6, 17, 0, 0).getTime() + i * 1000; });
+    const r = await generateDiary('c1', { mode: 'manual', now: NOW });
+    expect(r.chars).toBeLessThanOrEqual(6000);
+    expect(r.picked).toBeLessThan(500);
+    expect(sys()).toContain('#000');
+    expect(sys()).toContain('#499');
+    expect(sys()).toContain('均勻挑選');
   });
 });
 

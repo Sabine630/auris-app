@@ -1,7 +1,7 @@
 import { dbGet, dbPut, dbIdx, getSetting } from './db.js';
 import { sendLLMRequest } from './api.js';
 import { timeAnchorLine } from './chatEngine.js';
-import { localDateKey } from './date.js';
+import { chooseDiaryTarget, pickDayChat, formatDayChat, describeDateKey } from './diaryDay.js';
 import { applyNameMacros } from './format.js';
 import { characterLanguageInstruction, normalizeCharacterOutput } from './outputLanguage.js';
 
@@ -241,7 +241,16 @@ export async function regenerateCommentReply(postId, replyIdx) {
   }
 }
 
-export async function generateDiary(charId) {
+// 決定這次日記寫哪一天（自動＝昨天；手動＝今天，必要時改昨天）。回傳 { dateKey, kind, blocked, switched? }。
+export async function resolveDiaryTarget(charId, mode = 'manual', now = new Date()) {
+  const msgs = await dbIdx('messages', 'charId', charId);
+  const diaries = await dbIdx('diary', 'charId', charId);
+  return chooseDiaryTarget({ mode, msgs, diaryDates: diaries.map(d => d.date), now });
+}
+
+// mode：'auto'（每日自動，寫昨天）｜'manual'（手動，寫今天；今天沒聊、昨天有聊且沒日記時改寫昨天）。
+// 讀「那一天」的整段單人對話（太長就均勻挑選、頭尾保留），當天沒聊就明說沒聊、不編造。
+export async function generateDiary(charId, { mode = 'manual', now = new Date(), target = null } = {}) {
   const apiKey = await getSetting('api_key');
   if (!apiKey) throw new Error('請先在設定中填入 API 金鑰');
 
@@ -255,18 +264,19 @@ export async function generateDiary(charId) {
     : '';
 
   const msgs = await dbIdx('messages', 'charId', charId);
-  msgs.sort((a, b) => b.createdAt - a.createdAt);
-  const recentChat = buildRecentChat(msgs, c.name, youName || '你', 8, 60);
-
-  const n = new Date();
-  const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
-  const today = localDateKey(n);
+  const tgt = target || await resolveDiaryTarget(charId, mode, now);
+  const dayWord = tgt.kind === 'yesterday' ? '昨天' : '今天';
+  const day = pickDayChat(msgs, tgt.dateKey);
+  const dayChat = formatDayChat(day.items, c.name, youName || '你');
+  const chatBlock = dayChat
+    ? `${dayWord}和對方的對話內容（依時間先後${day.picked < day.total ? '，因為很長，只節錄其中均勻挑選的部分' : ''}）：\n${dayChat}\n`
+    : `${dayWord}你和對方沒有聊天，沒有任何對話。不可以編造對話或事件；可以寫沒有聯絡的心情、自己的生活或對對方的想念，但不要假裝他說過什麼。\n`;
 
   const sysPrompt = `你是「${c.name}」。個性：${c.persona || ''}。
 ${c.extra ? `補充角色設定：${c.extra}\n` : ''}
-今天是 ${n.getFullYear()}年${n.getMonth() + 1}月${n.getDate()}日，星期${weekdays[n.getDay()]}。
-${youLine}${recentChat ? `今天和對方的對話內容：\n${recentChat}\n` : ''}
-請以角色的第一人稱寫今天的日記。
+要寫的日記日期是 ${describeDateKey(tgt.dateKey)}（${dayWord}）。
+${youLine}${chatBlock}
+請以角色的第一人稱寫${dayWord}的日記。
 
 【輸出語言】
 ${diaryLanguageRule(c.lang)}
@@ -303,10 +313,10 @@ ${diaryLanguageRule(c.lang)}
       mood = lastLine;
       lines.pop();
     }
-    const entry = { id: 'diary_' + Date.now(), charId, date: today, content: lines.join('\n').trim(), mood, createdAt: Date.now() };
+    const entry = { id: 'diary_' + Date.now(), charId, date: tgt.dateKey, content: lines.join('\n').trim(), mood, createdAt: Date.now() };
     await dbPut('diary', entry);
-    await dbPut('notifications', { id: 'notif_' + Date.now(), charId, type: 'diary', targetId: entry.id, text: '寫了今天的日記', read: false, createdAt: Date.now() });
-    return { entry, truncated: false };
+    await dbPut('notifications', { id: 'notif_' + Date.now(), charId, type: 'diary', targetId: entry.id, text: `寫了${dayWord}的日記`, read: false, createdAt: Date.now() });
+    return { entry, truncated: false, dateKey: tgt.dateKey, kind: tgt.kind, picked: day.picked, total: day.total, chars: day.chars };
   }
   return null;
 }

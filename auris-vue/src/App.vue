@@ -46,7 +46,7 @@ import { ref, onMounted, computed, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { globalStore } from './store/index.js';
 import { getSetting, setSetting, dbAll, dbIdx, dbIdxCount, dbGet, dbDel } from './services/db.js';
-import { generateDiary, generatePost } from './services/contentEngine.js';
+import { generateDiary, generatePost, resolveDiaryTarget } from './services/contentEngine.js';
 import { generateCycleCareMessage, generateScheduleMessage, generateMissYouMessage, generateDailyQuestion, hasUnrepliedProactive, processDueBusyReply, generateCapsuleDueMessage } from './services/chatEngine.js';
 import { runMonthlyReviews } from './services/reviewEngine.js';
 import { dueCapsules, markDueResult } from './services/capsules.js';
@@ -57,7 +57,7 @@ import { keyboardAccessoryInset } from './services/keyboardAccessory.js';
 import BottomNav from './components/BottomNav.vue';
 import AnnouncementModal from './components/AnnouncementModal.vue';
 
-const ANNOUNCEMENT_VERSION = 'P141';
+const ANNOUNCEMENT_VERSION = 'P142';
 const showAnnouncement = ref(false);
 
 // ── 全域 confirm modal ─────────────────────────────────────────────────────
@@ -253,10 +253,14 @@ async function runDailyAutoGen() {
     let hadError = false;
     for (const c of chars) {
       if (c.autoDiary) {
-        const diaries = await dbIdx('diary', 'charId', c.id);
-        if (!diaries.some(d => d.date === today)) {
-          try { const r = await generateDiary(c.id); if (r) count++; } catch (_) { hadError = true; }
-        }
+        // P142：自動日記寫「昨天」（今天才剛開始，沒有可寫的對話）；昨天已有日記就不寫
+        try {
+          const target = await resolveDiaryTarget(c.id, 'auto');
+          if (!target.blocked) {
+            const r = await generateDiary(c.id, { mode: 'auto', target });
+            if (r) count++;
+          }
+        } catch (_) { hadError = true; }
       }
       if (c.autoPost) {
         try { const r = await generatePost(c.id); if (r) count++; } catch (_) { hadError = true; }
