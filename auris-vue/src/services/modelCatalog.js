@@ -153,11 +153,25 @@ export function hasPlausibleKey(apiKey) {
   return String(apiKey || '').trim().length >= MIN_KEY_LENGTH;
 }
 
-// 組出請求；Vertex 或缺金鑰回 null（維持內建清單）。base 尊重使用者自訂位址。
+// 金鑰內容看起來是 JSON（例如 Vertex 的 service account，含私鑰）——任何非 Vertex 服務商都不能送。
+export function looksLikeJsonKey(apiKey) {
+  return String(apiKey || '').trim().startsWith('{');
+}
+
+function resolveBase(provider, apiBase) {
+  return (String(apiBase || '').trim() || getDefBase(provider)).replace(/\/+$/, '');
+}
+
+// 組出請求；Vertex、缺金鑰、金鑰像 JSON、位址不是 http(s) 網址一律回 null（不送、維持內建清單）。
+// 所有路徑（載入時、按鈕）都經過這裡，所以這些擋法放這裡。base 尊重使用者自訂位址。
 export function buildModelListRequest(provider, apiKey, apiBase) {
   const key = String(apiKey || '').trim();
-  if (!hasPlausibleKey(key) || provider === 'vertex') return null;
-  const base = (String(apiBase || '').trim() || getDefBase(provider)).replace(/\/+$/, '');
+  if (!hasPlausibleKey(key) || provider === 'vertex' || looksLikeJsonKey(key)) return null;
+  const base = resolveBase(provider, apiBase);
+  try {
+    const u = new URL(base);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  } catch { return null; }
   if (provider === 'anthropic') {
     return {
       base,
@@ -170,6 +184,12 @@ export function buildModelListRequest(provider, apiKey, apiBase) {
     };
   }
   return { base, url: `${base}/models`, headers: { Authorization: `Bearer ${key}` } };
+}
+
+// 「更新清單」按鈕下方的小字用：金鑰實際會送到哪個網域（自訂位址或服務商預設）。
+export function describeModelListTarget(provider, apiBase) {
+  const base = resolveBase(provider, apiBase);
+  try { return new URL(base).hostname; } catch { return base || '（位址不正確）'; }
 }
 
 const _cache = new Map(); // provider|base|key → { at, list }（只在記憶體）

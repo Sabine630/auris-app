@@ -150,7 +150,7 @@ import { ref, onMounted, onUnmounted, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { dbGet, dbIdx, dbPut, dbAll } from '../services/db.js';
 import { sendGroupMessage, generateGroupAIResponseStream } from '../services/chatEngine.js';
-import { pickReplyTargets, findPendingReplyTargets, runGroupReplyRound, retryNoticeText } from '../services/groupReply.js';
+import { pickReplyTargets, findPendingReplyTargets, runGroupReplyRound, retryNoticeText, trackRound, getActiveRound } from '../services/groupReply.js';
 import { formatContent } from '../services/format.js';
 import { installKeyboardViewport } from '../services/keyboardViewport.js';
 import { isKeyboardEffectDisabled } from '../services/keyboardDiagnostics.js';
@@ -205,11 +205,29 @@ onMounted(async () => {
   }
 
   await loadMessages();
+  // 同一群組的回覆輪次還在背景跑（離開再回來）：不顯示「重新回覆」，等那一輪結束再依實際結果更新
+  const active = getActiveRound(groupId);
+  if (active) {
+    groupReplying.value = true;
+    try {
+      const failed = await active;
+      if (disposed) return;
+      await loadMessages();
+      retryKind.value = 'failed';
+      retryTargets.value = failed;
+      if (failed.length) scrollToBottom();
+    } finally {
+      groupReplying.value = false;
+    }
+    return;
+  }
   const pending = findPendingReplyTargets(messages.value, members.value);
   if (pending) { retryKind.value = 'pending'; retryTargets.value = pending; scrollToBottom(); }
 });
 
+let disposed = false;
 onUnmounted(() => {
+  disposed = true;
   stopKeyboardViewport?.();
 });
 
@@ -330,6 +348,7 @@ async function replyRound(targets) {
   });
   retryKind.value = 'failed';
   retryTargets.value = failed;
+  return failed;
 }
 
 async function sendMsg() {
@@ -339,14 +358,17 @@ async function sendMsg() {
   groupReplying.value = true;
   retryTargets.value = []; // 送新訊息 → 舊的重新回覆提示作廢
   try {
-    const userMsg = await sendGroupMessage(groupId, 'user', content);
-    messages.value.push(userMsg);
+    // 整輪登記到 trackRound：離開頁面後重新進入能知道這輪還在跑
+    await trackRound(groupId, (async () => {
+      const userMsg = await sendGroupMessage(groupId, 'user', content);
+      messages.value.push(userMsg);
 
-    inputContent.value = '';
-    autoResize();
-    scrollToBottom();
+      inputContent.value = '';
+      autoResize();
+      scrollToBottom();
 
-    await replyRound(pickReplyTargets(content, members.value));
+      return replyRound(pickReplyTargets(content, members.value));
+    })());
   } finally {
     typingCharId.value = null;
     groupReplying.value = false;
@@ -361,7 +383,7 @@ async function retryReply() {
   groupReplying.value = true;
   retryTargets.value = [];
   try {
-    await replyRound(targets);
+    await trackRound(groupId, replyRound(targets));
   } finally {
     typingCharId.value = null;
     groupReplying.value = false;

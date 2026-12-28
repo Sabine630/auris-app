@@ -1,7 +1,7 @@
 # Auris — 架構規格說明
 
 > 維護這份文件的原則：每次新增頁面、服務、或重要設計決策時一起更新。  
-> 最後更新：2026-12-28（P140）
+> 最後更新：2026-12-28（P141）
 
 ---
 
@@ -353,12 +353,12 @@ iOS PWA 鍵盤問題的可證偽實機診斷層。正常網址保持惰性；只
 | 函式 | 說明 |
 |---|---|
 | `getBuiltinModels(provider)` | 內建清單，未知供應商退回 openai |
-| `buildModelListRequest(provider, key, base)` | 組請求：OpenAI 相容／Google／OpenRouter 為 `{base}/models` + Bearer；Anthropic 為 `{base}/models?limit=1000` + `x-api-key`；無金鑰或 vertex 回 `null`；base 取使用者自訂值 |
+| `buildModelListRequest(provider, key, base)` | 組請求：OpenAI 相容／Google／OpenRouter 為 `{base}/models` + Bearer；Anthropic 為 `{base}/models?limit=1000` + `x-api-key`；無金鑰、vertex、JSON 形金鑰或非 http(s) 位址回 `null`；base 取使用者自訂值 |
 | `isChatModelId` / `parseModelListResponse` | 過濾非聊天模型（黑名單＋官方端點白名單＋OpenRouter `output_modalities`）、去 `models/` 前綴、去重 |
 | `mergeModelList(builtin, fetched, selected)` | 內建款優先 → 其餘動態款（≤60）→ 保留已選模型；`fetched` 為空即內建清單 |
 | `fetchProviderModels(...)` | 8 秒逾時、10 分鐘記憶體快取；任何失敗回 `null`，不拋錯不寫 log；Demo 模式不外連 |
 
-`useModelList({ provider, apiKey, apiBase, selected })`（Vue composable）：供應商／金鑰／位址變動時 debounce 重抓，回傳 `models`（已合併）與 `loading`。依模型名稱判斷行為的唯一處是 `api.js` 的 `isReasoningModel`。
+`useModelList({ provider, apiKey, apiBase, selected })`（Vue composable，P141 起**不自動抓**）：欄位變動只作廢並退回內建；回傳 `models`（已合併）、`loading`、`failed`、`canRefresh`、`targetHost`、`refresh()`（按鈕）、`loadSaved(read, apply)`（頁面載入，用已儲存的組合抓一次；讀取途中使用者動過欄位則不抓）。依模型名稱判斷行為的唯一處是 `api.js` 的 `isReasoningModel`。
 
 ### `services/metaLeakFilter.js`（P137）
 剝除**不帶標籤**的思考／計畫外洩——模型直接把自言自語當正文送進 `delta.content`（實機：google/gemini-3.5-flash，2026-08）。`thinkingFilter` 找不到 `<` 開頭的標籤就整段放行，故兩支互補、都要留著。
@@ -568,6 +568,11 @@ P114 起 SettingsView 切換主題時同步 `auris-theme` localStorage；`index.
 ---
 
 ## 12. 版本更新紀錄
+
+### P141（2026-12-28）模型清單不再自動送金鑰、群組重複回覆
+- `useModelList` 重寫：供應商／金鑰／位址變動只作廢請求並退回內建清單，**不自動抓**；金鑰只在 `loadSaved`（頁面載入、用已儲存的三項設定）與 `refresh`（按「更新清單」）送出。`ApiView`／`OnboardingView` 加「更新清單」按鈕。
+- `modelCatalog.buildModelListRequest`：JSON 形金鑰（非 vertex）、非 http(s) 位址回 `null`；新增 `describeModelListTarget`、`looksLikeJsonKey`。
+- `groupReply.js` 新增 `trackRound`／`getActiveRound`（模組層級進行中輪次登記），`GroupRoomView` 重新進入時若該輪仍在跑，不顯示「重新回覆」，等結束後依實際結果更新。
 
 ### P140（2026-12-28）聊天搜尋改版
 - 新增 `components/ChatSearch.vue`（搜尋列＋結果清單＋跳轉；片段根節點，由 `ChatRoomView` 以 `searchOpen` v-if 掛載，傳入 `messages`／`charName`／`scrollEl`；清單顯示時對 `scrollEl` 切 `.search-collapsed`，卸載時移除）。
