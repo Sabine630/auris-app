@@ -1694,7 +1694,7 @@ export async function generateDailyQuestion(charId) {
 export async function generateCapsuleLetter(charId, openAt) {
   const allMsgs = await dbIdx('messages', 'charId', charId);
   allMsgs.sort((a, b) => a.createdAt - b.createdAt);
-  const { provider, model, base, apiKey, history, systemStable, systemVolatile } = await buildAIChatSetup(charId, allMsgs);
+  const { c, provider, model, base, apiKey, history, systemStable, systemVolatile } = await buildAIChatSetup(charId, allMsgs);
 
   const o = new Date(openAt);
   const openStr = `${o.getFullYear()} 年 ${o.getMonth() + 1} 月 ${o.getDate()} 日`;
@@ -1717,7 +1717,7 @@ export async function generateCapsuleLetter(charId, openAt) {
       provider, model, base, apiKey,
       system: cacheSystem(systemStable, systemVolatile, capsuleTail),
       messages: capsuleHistory,
-      maxTokens: 600,
+      maxTokens: 2000, // 思考型模型的思考也吃額度，600 會被用完而回空白；信長度由 prompt 約束（100～250 字）
       temperature: 0.85,
       stream: false,
       extra: { frequency_penalty: 0.5, presence_penalty: 0.2 },
@@ -1725,6 +1725,7 @@ export async function generateCapsuleLetter(charId, openAt) {
     return (await normalizeCharacterOutput((fullText || '').trim(), c.lang, { protect: [c.name] })) || null;
   } catch (e) {
     console.error('generateCapsuleLetter failed:', e);
+    logError('capsule', e, { provider, model, phase: 'letter' }); // 只記錯誤分類，不記信的內容
     return null;
   }
 }

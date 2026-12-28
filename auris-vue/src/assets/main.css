@@ -1308,3 +1308,15 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
   }
   #lock { border-radius: 0; }
 }
+
+/* P140：聊天室搜尋——對話內命中的關鍵字（CSS Custom Highlight API，不改 DOM；深淺色皆用深字配黃底） */
+::highlight(chat-search-hit){background-color:#ffd54f;color:#2a2420}
+/* P140：搜尋清單顯示時，把對話捲動區收成 0 高度（元件卸載時移除；不卸載對話，捲動位置保留） */
+.keyboard-scroll.search-collapsed{flex:0 0 0!important;height:0;min-height:0;overflow:hidden!important;visibility:hidden}
+
+/* P141 更新清單按鈕（API 設定頁／Onboarding） */
+.model-refresh{margin:0 16px 8px}
+.model-refresh .model-refresh-btn{width:auto;display:inline-block;margin:0 0 4px;padding:8px 18px;font-size:13px}
+.model-refresh .model-refresh-btn:disabled,.ob-refresh-btn:disabled{opacity:.45;cursor:default}
+.model-refresh .form-hint{margin:2px 0 0;padding:0}
+.ob-refresh-btn{background:transparent;color:var(--text-2);border:.5px solid var(--border-2);border-radius:12px;padding:8px 18px;font-family:var(--font);font-size:13px;font-weight:300;cursor:pointer}

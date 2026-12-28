@@ -29,22 +29,8 @@
       <div class="chat-hd-more" @click="showMenu = true">⋯</div>
     </div>
 
-    <!-- 全文搜尋列 -->
-    <div class="chat-search" v-if="searchOpen">
-      <svg class="chat-search-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/>
-      </svg>
-      <input class="chat-search-in" ref="searchInput" v-model="searchQuery" @input="runSearch"
-        @keyup.enter="prevMatch" placeholder="搜尋這段對話…" />
-      <span class="chat-search-count">{{ searchQuery.trim() ? (searchMatchIds.length ? (searchIdx + 1) + '/' + searchMatchIds.length : '0') : '' }}</span>
-      <div class="chat-search-nav" :class="{ dis: searchMatchIds.length < 2 }" @click="prevMatch" title="上一則">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
-      </div>
-      <div class="chat-search-nav" :class="{ dis: searchMatchIds.length < 2 }" @click="nextMatch" title="下一則">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-      </div>
-      <div class="chat-search-close" @click="closeSearch">取消</div>
-    </div>
+    <!-- 全文搜尋（P140：獨立元件，打字不會讓整個對話列表重繪） -->
+    <ChatSearch v-if="searchOpen" :messages="messages" :char-name="cName" :scroll-el="scrollArea" @close="searchOpen = false" />
 
     <!-- Scroll Area -->
     <div class="keyboard-scroll" id="chat-scroll" ref="scrollArea">
@@ -604,6 +590,7 @@
 
 <script setup>
 import { ref, computed, onMounted, nextTick, onUnmounted } from 'vue';
+import ChatSearch from '../components/ChatSearch.vue';
 import { useRoute, useRouter } from 'vue-router';
 import { dbGet, dbIdx, dbDel, dbPut, getSetting, setSetting, stripUnsafeImage, clearChatData } from '../services/db.js';
 import { readImportJsonFile, validateChatImport } from '../services/importValidation.js';
@@ -635,12 +622,10 @@ const showDataMenu = ref(false);
 const showClearConfirm = ref(false);
 const clearAlsoThreads = ref(false);   // P131：待續的事，預設不勾
 
-// 全文搜尋
+// 全文搜尋：邏輯與狀態都在 components/ChatSearch.vue
 const searchOpen = ref(false);
-const searchQuery = ref('');
-const searchMatchIds = ref([]);
-const searchIdx = ref(0);
-const searchInput = ref(null);
+
+
 
 const scrollArea = ref(null);
 const chatInp = ref(null);
@@ -1733,59 +1718,10 @@ function goTogether() {
   router.push('/together/' + charId);
 }
 
-// ── 全文搜尋 ──────────────────────────────────────────────
+// ── 全文搜尋 ── 開關在這裡，其餘見 components/ChatSearch.vue
 function openSearch() {
   showMenu.value = false;
   searchOpen.value = true;
-  nextTick(() => searchInput.value?.focus());
-}
-
-function closeSearch() {
-  searchOpen.value = false;
-  searchQuery.value = '';
-  searchMatchIds.value = [];
-  searchIdx.value = 0;
-}
-
-function runSearch() {
-  const q = searchQuery.value.trim().toLowerCase();
-  if (!q) { searchMatchIds.value = []; searchIdx.value = 0; return; }
-  const ids = messages.value
-    .filter(m => m.content && m.content.toLowerCase().includes(q))
-    .map(m => m.id);
-  searchMatchIds.value = ids;
-  if (ids.length) {
-    searchIdx.value = ids.length - 1;   // 從最新的命中開始（最靠近目前底部）
-    scrollToMatch();
-  } else {
-    searchIdx.value = 0;
-  }
-}
-
-function prevMatch() {
-  const n = searchMatchIds.value.length;
-  if (n < 2) { if (n === 1) scrollToMatch(); return; }
-  searchIdx.value = (searchIdx.value - 1 + n) % n;
-  scrollToMatch();
-}
-
-function nextMatch() {
-  const n = searchMatchIds.value.length;
-  if (n < 2) { if (n === 1) scrollToMatch(); return; }
-  searchIdx.value = (searchIdx.value + 1) % n;
-  scrollToMatch();
-}
-
-function scrollToMatch() {
-  const id = searchMatchIds.value[searchIdx.value];
-  if (id == null) return;
-  nextTick(() => {
-    const el = scrollArea.value?.querySelector(`[data-msg-id="${id}"]`);
-    if (!el) return;
-    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    el.classList.add('search-hit');
-    setTimeout(() => el.classList.remove('search-hit'), 1600);
-  });
 }
 
 // 由通知點擊進來時（?msg=訊息id），捲到該則並閃爍高亮（沿用搜尋的 .search-hit 機制）
@@ -2381,38 +2317,6 @@ async function retryAfterRefusal() {
   color: var(--text-3);
 }
 .chat-hd-search svg { width: 19px; height: 19px; }
-.chat-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  background: var(--surface);
-  border-bottom: .5px solid var(--border);
-}
-.chat-search-ic { width: 16px; height: 16px; color: var(--text-3); flex-shrink: 0; }
-.chat-search-in {
-  flex: 1;
-  min-width: 0;
-  border: none;
-  background: transparent;
-  outline: none;
-  font-size: 14px;
-  color: var(--text);
-}
-.chat-search-count { font-size: 12px; color: var(--text-3); flex-shrink: 0; min-width: 24px; text-align: right; }
-.chat-search-nav {
-  width: 26px;
-  height: 26px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  color: var(--text);
-  flex-shrink: 0;
-}
-.chat-search-nav svg { width: 18px; height: 18px; }
-.chat-search-nav.dis { color: var(--text-3); opacity: .35; pointer-events: none; }
-.chat-search-close { font-size: 13px; color: var(--rose); cursor: pointer; flex-shrink: 0; padding-left: 4px; }
 .msg-bubble.search-hit {
   animation: search-flash 1.6s ease;
 }

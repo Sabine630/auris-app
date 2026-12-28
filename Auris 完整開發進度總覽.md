@@ -1,7 +1,7 @@
 # 🎨 Auris 完整開發進度總覽
 
-**最後更新**：2026-08-19
-**當前版本**：P137（思考外洩過濾與名字保護）
+**最後更新**：2026-12-28
+**當前版本**：P141（模型清單不再自動送金鑰、群組重複回覆）
 **狀態**：上線後持續優化中
 
 ---
@@ -2000,7 +2000,7 @@ if (mmdd(char.birthday) === today) parts.push('今天是「' + char.name + '」�
 **驗證**：全套 Vitest **758 綠**（新增 18 項）、production build 通過。`git diff` 確認 `ChatRoomView.vue` **沒有刪除任何既有行**（純加法）。另以 9 種對抗性輸入實測 `applyMessageEdit`——驗收時據此補掉一個破綻：陣列的 `typeof` 也是 `'object'`，未特別擋會被 `{ ...msg }` 展開成只有 `content` 的垃圾物件（實務上呼叫端不可能傳陣列，純粹是不留無意義的輸出路徑）。
 
 ---
-### P137 角色回覆夾雜思考、名字被改字（2026-08-19，當前版本）
+### P137 角色回覆夾雜思考、名字被改字（2026-08-19）
 
 **使用者回報**：8/13 起角色每則回覆都先跳出一段 `thought (System hint):`＋角色設定分析，接著才是「第一則」「第二則」「第三則」的內容；而且角色名「沈星回」被寫成「沈星迴」。
 
@@ -2052,6 +2052,115 @@ if (mmdd(char.birthday) === today) parts.push('今天是「' + char.name + '」�
 **驗證**：全套 Vitest **790 綠**（新增 32 項）、production build 通過。另以使用者實機匯出檔（1537 則）回放過濾器，逐則核對命中與未命中。
 
 **已知限制**：這一版只治「思考外洩」。同批出現的**內容重複**（模型先寫一版草稿、再寫一版正式的，兩份都吐出來）是同一個模型退化的另一個面向，過濾器無法可靠分辨哪一份才是正式版（實機兩份用字略有不同），仍會照原樣顯示；若困擾，換模型仍是最直接的解法。模型把額度花在自言自語上也照樣計費，這是 prompt 規則能減少、但無法根除的部分。
+
+---
+### P138 動態模型清單（2026-11-24）
+
+**動機**：模型清單原本寫死在 `ApiView.vue` 與 `OnboardingView.vue` 兩份，新模型出來只能選「自訂」手動輸入 ID；`api.js` 的 `isReasoningModel` 只認 `gpt-5` / `o1-9`，新命名（如 gpt-6）會被當一般模型而送出不被接受的取樣參數。
+
+**做法**
+- **單一來源**：新增 `services/modelCatalog.js`，內建清單（五個供應商）收斂於此，兩個畫面共用，不再各抄一份。
+- **動態抓清單**（P141 起改為按「更新清單」才抓，見 P141；原本的 700ms 自動抓已移除）：向供應商的模型端點抓可用模型——OpenAI 相容 `{base}/models`（Bearer）、Anthropic `{base}/models?limit=1000`（`x-api-key`）、Google 走相容端點 `{base}/models`（去 `models/` 前綴）、OpenRouter `{base}/models`；**尊重使用者自訂 api_base**。Vertex 維持內建清單。
+- **安靜退回**：離線／CORS／金鑰錯／逾時（8 秒）／回非 JSON／格式不符一律回 `null`，畫面照常用內建清單；不彈錯、不寫診斷（金鑰與位址不外洩到任何紀錄）。結果只在記憶體快取 10 分鐘；換供應商會丟棄舊清單，並以序號丟棄過期回應。Demo 模式不外連。
+- **過濾非聊天模型**：黑名單擋 embedding／tts／whisper／image／imagen／veo／video／moderation／realtime／audio／instruct／微調款（`ft:`）等；官方預設端點另加白名單（openai: gpt-/oN/chatgpt-、anthropic: claude-、google: gemini/gemma），自訂代理只套黑名單；OpenRouter 另看 `output_modalities`（需含文字、不含圖片／音訊）。
+- **合併規則**（`mergeModelList`）：內建款（有在動態清單內者，保留中文說明與順序）→ 其餘動態款（最多 60 筆，有 `created` 則新到舊）→ **使用者目前選的模型一律保留**；「自訂」輸入保留不變。API 設定頁若已存的自訂 ID 出現在動態清單，載入後自動改選清單項目。
+- **依模型名稱判斷行為的地方**：全 repo 只有 `isReasoningModel` 一處。改為 `gpt-5`～`gpt-20`（排除 Azure 的 `gpt-35`）與 `o` 系列任意位數（o1、o3、o10…）；其餘未知命名一律走「照常送取樣參數」的預設，不會因參數不對而失敗。
+
+| 檔案 | 改動 |
+|---|---|
+| `services/modelCatalog.js` | **新增**：內建清單、過濾、合併、請求組裝、`fetchProviderModels` |
+| `composables/useModelList.js` | **新增**：debounce＋競態保護的共用 composable（兩個畫面共用） |
+| `views/ApiView.vue`、`views/OnboardingView.vue` | 移除寫死清單，改用共用模組；設定頁標題旁顯示「載入供應商清單中…」 |
+| `services/api.js` | `isReasoningModel` 改為涵蓋 gpt-5 以後世代與 o 系列任意位數 |
+| `services/__tests__/modelCatalog.test.js`、`useModelList.test.js` | **新增** 36 項：請求組裝（含自訂 base）、過濾（含 chat 端點不可用的 codex／deep-research／search／-pro 款，且不誤擋 gemini-2.5-pro）、合併、各種失敗退回、快取、金鑰不完整（<20 字元）不發請求、`isReasoningModel` 已知／未知命名 |
+
+**審查補強**：OpenAI 清單另排除 chat/completions 不能用的款（codex、deep-research、search、僅 Responses API 的 -pro），只套在 OpenAI 命名（openai／openrouter 的 `openai/` 前綴）。金鑰去空白後不足 20 字元不發請求，避免輸入中途帶半截金鑰打供應商。
+
+---
+### P139 膠囊信修復＋群組重新回覆（2026-12-28）
+
+**動機**：使用者回報兩件事。(1)「寫給未來」勾「他也寫一封」，三個角色都跳「他的信沒寫成」；(2) 群組偶爾「訊息被吃掉」，只能重打字。
+
+**一、膠囊信必定失敗**
+- **根因**：`generateCapsuleLetter` 尾端的 `normalizeCharacterOutput(…, c.lang, { protect: [c.name] })` 用了沒解構的 `c`（`buildAIChatSetup` 有回傳 `c`，這支漏取）。ReferenceError 被函式內 catch 吞掉、只 `console.error`，所以 API 明明成功、診斷匯出檔也沒紀錄，使用者只看到「沒寫成」。自 53b8e2e（2026-07-24，加入繁體正規化）起就壞了。
+- **修法**：解構補上 `c`；catch 補 `logError('capsule', …)`（只記 provider／model 分類，不記信的內容與金鑰）；`maxTokens` 600 → 2000，讓思考型模型的思考不會吃光額度（信長度仍由 prompt 約束 100～250 字）。
+- 另以暫時性 eslint `no-undef` 掃過整個 `src/`（不加入專案依賴）：除 `__BUILD_TIME__`（vite define，正常）外沒有其他未宣告變數。
+
+**二、群組「重新回覆」**
+- 回覆失敗（含串流到一半中斷、回空訊息）時，在對話最下面留一列「○○沒有回覆成功［重新回覆］」，多人失敗合成一列；按下去只讓失敗的角色用同一套流程再回，不重複新增使用者訊息。
+- 重新進群組時，若最後一則是使用者訊息、後面沒有任何角色回覆，顯示「這則訊息還沒有人回覆［重新回覆］」，誰回的規則與正常送出相同（有點名只讓被點名的人回，沒有就全員）。
+- 回覆進行中提示列隱藏且不可重複按；成功後消失；使用者直接送新訊息時舊提示作廢。"Failed to fetch" 等斷線**不**加入自動重試（避免多花額度），只能手動重新回覆。
+- 實作：`sendMsg` 的回覆迴圈抽成 `services/groupReply.js`（`runGroupReplyRound`／`pickReplyTargets`／`findPendingReplyTargets`），送出與重新回覆共用。
+
+| 檔案 | 改動 |
+|---|---|
+| `services/chatEngine.js` | `generateCapsuleLetter`：補 `c`、catch 加 `logError`、maxTokens 2000 |
+| `services/groupReply.js` | **新增**：群組回覆一輪的共用流程與目標判斷 |
+| `views/GroupRoomView.vue` | 改用共用流程；新增重新回覆提示列（沿用主題變數、按鈕 ≥ 44px） |
+| `services/__tests__/capsuleLetter.test.js` | **新增** 4 項（修前 3 項失敗、修後全過） |
+| `services/__tests__/groupReply.test.js` | **新增** 10 項：失敗提示、只重跑失敗者、不重複存使用者訊息、自動重試規則、重新進入判斷 |
+
+**未做（待使用者決定）**：群組編輯重發／長按選單、輸入草稿保存、聊天搜尋放寬簡繁與標點。
+
+---
+### P140 聊天搜尋改版（2026-12-28）
+
+**動機**：使用者回報某個聊了四個多月的角色「搜什麼都停在某一個我傳的訊息」；補充例子：剛送出「沒事」立刻搜「沒事」，沒停在最新那則、跳到舊訊息。
+
+**重現（本機 6000 則假資料、Chrome 手機尺寸、CPU 4～6 倍節流、假 API）**
+| 假設 | 結果 | 證據 |
+|---|---|---|
+| e. Enter／搜尋鍵 `@keyup.enter="prevMatch"` | **成立（主因）** | 剛送出「沒事」後搜：不按 Enter 停在最新（55/55）；按 Enter 變 54/55，跳到舊訊息。輸入法確認選字後的 keyup(Enter)（isComposing=false）同樣觸發 |
+| a. 從最新命中開始＋超長訊息什麼詞都符合＋只置中整則泡泡 | 成立 | 只在超長訊息出現的常用詞（我們／謝謝／明天…）6 個詞全停在同一則；超長訊息尾端的詞只置中泡泡中段（4659px 高），關鍵字看不到 |
+| b. 組字時 `@input` 用舊字搜尋 | 成立 | 用 CDP 真組字事件：輸入框已是「晚安咖」，結果仍是舊字「晚安」的 600/600，每個 input 事件都重跑舊字搜尋並重新捲動 |
+| c. smooth 捲動互相打斷 | **不成立（桌面 Chrome）** | 逐字輸入、連按上一則 4 次，終點皆正確；Android 實機未測 |
+| d. 其他 | 成立 | 每按一鍵都讓整個對話列表（6000 則）重繪：6x 節流連打 9 字，主執行緒長任務累計 5.6 秒（修後 0.4 秒）；心聲／輕觸動作行沒有 `data-msg-id`，命中時捲不動 |
+| f. 剛送出訊息 id 與 DOM 不一致 | 不成立 | `msg_<ts>` 與 data-msg-id 一致、DOM 無重複 id |
+| g. createdAt 異常造成排序錯亂 | 不成立（正常資料） | 剛送出的訊息 createdAt 為全庫次大（僅小於其 AI 回覆）；裝置時間曾錯的舊資料無法在程式端判定，改以「畫面由下往上」為序，畫面最底下那則一定是第一筆 |
+
+**做法**
+- 搜尋獨立成 `components/ChatSearch.vue`（狀態變動不再牽動對話列表重繪），純邏輯在 `services/chatSearch.js`，標色與定位在 `services/chatSearchDom.js`。
+- **結果清單**：打字（約 200ms 防抖、組字中不搜）後蓋住對話，列出每則的說話者／日期／關鍵字前後摘要（關鍵字標色，Vue 文字節點渲染、無 v-html）、總筆數；新到舊，每批 30 筆、「再顯示 50 筆」。點一筆才跳過去。
+- **直接定位**：不用 smooth 長距離捲動；在泡泡實際顯示的文字裡找到關鍵字，用 CSS Custom Highlight API 標色並捲到該處（超長訊息也是）。不改 DOM，關閉搜尋即還原；不支援該 API 的瀏覽器只是不標色。
+- 跳過去後仍有往上＝較舊一則／往下＝較新一則（與對話由上到下、舊到新一致）／「清單」；計數 1＝最新，往上數字增加，「k/N」與位置一致。
+- Android 輸入法卡在組字（不送 compositionend）也能搜：組字中停住約 500ms 用輸入框當下文字搜一次（搜不到不顯示「找不到」、維持原畫面）；失焦立刻搜；相同文字不重複搜，遲到的 compositionend 不會重設已點開的那一筆。
+- **Enter／搜尋鍵只收鍵盤並立刻出清單，不再跳到任何一則**；輸入法確認選字的 Enter（isComposing／keyCode 229）完全不處理。
+- 比對：全形半形（NFKC）、大小寫、連續空白視為相同。**簡繁轉換未做**：opencc 字典 12 MB 以上且只能在 Worker 轉，6000 則逐則轉換會拖慢手機。
+- 不改資料格式、不刪訊息；通知 `?msg=` 跳轉維持原樣。
+
+| 檔案 | 改動 |
+|---|---|
+| `components/ChatSearch.vue` | **新增**：搜尋列＋結果清單＋跳轉 |
+| `services/chatSearch.js`、`chatSearchDom.js` | **新增**：比對／摘要／防抖與組字／Enter 判斷；Highlight 標色與定位 |
+| `views/ChatRoomView.vue` | 移除舊搜尋邏輯與樣式，改掛 `ChatSearch` |
+| `assets/main.css` | `::highlight(chat-search-hit)`、`.search-collapsed` |
+| `services/__tests__/chatSearch.test.js` | **新增** 20 項 |
+
+**未做**：簡繁互搜；聊天室虛擬捲動（6000 則全部渲染，開聊天室在 4x 節流約 2 秒）；Android 實機驗證。
+
+---
+### P141 模型清單不自動送金鑰＋群組重複回覆（2026-12-28，當前版本）
+
+**動機**：P138 資安審查擋下——模型清單在切換服務商／改金鑰／改位址 700ms 後會「自動」帶金鑰向外抓。舊金鑰會被送到別家（切換服務商）、打到一半的自訂位址會收到金鑰、Vertex 的 service account JSON 可能被當 Bearer 送出。另：離開群組時那一輪還在跑，回來後顯示「還沒有人回覆」，按「重新回覆」會讓同一角色回兩次。
+
+**一、金鑰只在使用者能預期的時候送出**
+- `useModelList` 移除自動抓：切服務商／改金鑰／改位址只做「作廢進行中請求（seq＋abort）、清掉舊清單、退回內建」，**不發任何請求**。
+- 只有兩種情況會送：(a) API 設定頁載入完成時，用「已儲存」的 provider＋base＋key 一次讀齊後抓一次（`loadSaved`；讀取途中使用者動過任何欄位就不抓）；(b) 使用者按「更新清單」（`refresh`）。
+- API 設定頁與 Onboarding 都有「更新清單」按鈕：沒金鑰／Vertex 時停用或不顯示；抓的時候顯示「更新中…」；失敗只顯示「抓不到清單，先用內建的」（不顯示金鑰與原始回應）；按鈕下小字「會用上面的金鑰向 {網域} 查詢」。
+- `buildModelListRequest` 新增：金鑰（trim）以 `{` 開頭且非 vertex → 回 `null`（所有路徑都擋）；位址不是 http(s) 網址 → `null`。新增 `describeModelListTarget`、`looksLikeJsonKey`。
+- 審計其他送金鑰處：`testApi` 只由「測試連線」按鈕觸發（使用者主動）；聊天／背景任務送往「已儲存的服務商與位址」屬設計行為；除模型清單外，沒有其他在使用者未按鈕、也未儲存的情況下自動送出金鑰的路徑。
+
+**二、群組重複回覆**：`services/groupReply.js` 新增模組層級輪次登記（`trackRound`／`getActiveRound`）。`GroupRoomView` 的送出與重新回覆整輪登記；離開頁面**不中斷**那一輪（中斷會丟訊息）。重新進入同群組時若該輪還在跑：不顯示「重新回覆」、輸入鎖定，等那一輪結束後重載訊息，只對實際失敗的人顯示提示列。
+
+| 檔案 | 改動 |
+|---|---|
+| `services/modelCatalog.js` | JSON 金鑰／非法位址擋下、`describeModelListTarget`、`looksLikeJsonKey` |
+| `composables/useModelList.js` | 重寫：不自動抓；`refresh`／`loadSaved`／`failed`／`canRefresh`／`targetHost` |
+| `views/ApiView.vue`、`views/OnboardingView.vue` | 「更新清單」按鈕、失敗與目的地提示；ApiView 載入改走 `loadSaved` |
+| `views/GroupRoomView.vue`、`services/groupReply.js` | 輪次登記，重新進入不重複回覆 |
+| `assets/main.css` | 按鈕樣式 |
+| 公告四處 | 同步 P141，第 4 項改為「按更新清單」 |
+| `__tests__/useModelList.test.js`、`modelCatalog.test.js`、`groupReply.test.js` | 改寫／新增（修前 13 項失敗） |
 
 ---
 ## 🎨 當前技術棧（Vue 版現況）

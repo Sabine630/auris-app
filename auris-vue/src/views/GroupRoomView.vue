@@ -59,6 +59,12 @@
           </div>
         </div>
 
+        <!-- 重新回覆提示列：回覆進行中不顯示 -->
+        <div v-if="retryTargets.length && !groupReplying && !typingCharId" class="retry-bar" data-testid="group-retry-bar">
+          <span class="retry-text">{{ retryNoticeText(retryTargets.map(t => t.name), retryKind) }}</span>
+          <button class="retry-btn" @click="retryReply">重新回覆</button>
+        </div>
+
       </div>
     </div>
     
@@ -144,6 +150,7 @@ import { ref, onMounted, onUnmounted, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { dbGet, dbIdx, dbPut, dbAll } from '../services/db.js';
 import { sendGroupMessage, generateGroupAIResponseStream } from '../services/chatEngine.js';
+import { pickReplyTargets, findPendingReplyTargets, runGroupReplyRound, retryNoticeText, trackRound, getActiveRound } from '../services/groupReply.js';
 import { formatContent } from '../services/format.js';
 import { installKeyboardViewport } from '../services/keyboardViewport.js';
 import { isKeyboardEffectDisabled } from '../services/keyboardDiagnostics.js';
@@ -164,11 +171,10 @@ const typingCharId = ref(null);
 // 整輪群組回覆進行中（含成員間空檔與重試）→ 鎖住輸入，避免使用者中途插話造成訊息打架
 const groupReplying = ref(false);
 
-// 暫時性錯誤（伺服器過載/逾時/限流）才值得重試；金鑰錯、參數錯等重試也沒用
-function isTransientError(err) {
-  const m = (err?.message || '').toLowerCase();
-  return /request_timeout|timeout|429|500|502|503|504|overload|rate.?limit|temporarily|unavailable/.test(m);
-}
+// 待重新回覆的成員（回覆失敗，或重新進入時最後一則使用者訊息沒人回）。
+// retryKind：'failed' 剛才失敗／'pending' 重新進入時發現。
+const retryTargets = ref([]);
+const retryKind = ref('failed');
 const showGroupInfo = ref(false);
 
 // Edit state
@@ -199,9 +205,29 @@ onMounted(async () => {
   }
 
   await loadMessages();
+  // 同一群組的回覆輪次還在背景跑（離開再回來）：不顯示「重新回覆」，等那一輪結束再依實際結果更新
+  const active = getActiveRound(groupId);
+  if (active) {
+    groupReplying.value = true;
+    try {
+      const failed = await active;
+      if (disposed) return;
+      await loadMessages();
+      retryKind.value = 'failed';
+      retryTargets.value = failed;
+      if (failed.length) scrollToBottom();
+    } finally {
+      groupReplying.value = false;
+    }
+    return;
+  }
+  const pending = findPendingReplyTargets(messages.value, members.value);
+  if (pending) { retryKind.value = 'pending'; retryTargets.value = pending; scrollToBottom(); }
 });
 
+let disposed = false;
 onUnmounted(() => {
+  disposed = true;
   stopKeyboardViewport?.();
 });
 
@@ -308,101 +334,81 @@ async function saveMembers() {
 }
 
 // ── Send Message ──
+// 跑一輪回覆（正常送出與「重新回覆」共用）；失敗的人記進 retryTargets 供提示列使用。
+async function replyRound(targets) {
+  const failed = await runGroupReplyRound({
+    targets, groupId, messages,
+    generate: (charId, hooks) => generateGroupAIResponseStream(groupId, charId, messages.value, members.value, hooks),
+    setTyping: (id) => { typingCharId.value = id; },
+    scrollToBottom, isNearBottom, disableStreamDom,
+    onError(err, { attempt, willRetry }) {
+      console.error(`Group chat error (attempt ${attempt})${willRetry ? ' will retry' : ''}:`, err);
+      if (!willRetry) window.toast_('回覆失敗：' + err.message);
+    },
+  });
+  retryKind.value = 'failed';
+  retryTargets.value = failed;
+  return failed;
+}
+
 async function sendMsg() {
   const content = inputContent.value.trim();
   if (!content || typingCharId.value || groupReplying.value) return;
 
   groupReplying.value = true;
+  retryTargets.value = []; // 送新訊息 → 舊的重新回覆提示作廢
   try {
-    const userMsg = await sendGroupMessage(groupId, 'user', content);
-    messages.value.push(userMsg);
+    // 整輪登記到 trackRound：離開頁面後重新進入能知道這輪還在跑
+    await trackRound(groupId, (async () => {
+      const userMsg = await sendGroupMessage(groupId, 'user', content);
+      messages.value.push(userMsg);
 
-    inputContent.value = '';
-    autoResize();
-    scrollToBottom();
-
-    // Determine who should reply based on @mention
-    let targetChars = [];
-    for (const m of members.value) {
-      if (content.includes(`@${m.name}`) || content.includes(m.name)) {
-        targetChars.push(m);
-      }
-    }
-
-    // If no mention, all members reply in shuffled order
-    if (targetChars.length === 0) {
-      targetChars = [...members.value].sort(() => Math.random() - 0.5);
-    }
-
-    for (let i = 0; i < targetChars.length; i++) {
-      const targetChar = targetChars[i];
-
-      if (i > 0) {
-        await new Promise(r => setTimeout(r, 800 + Math.random() * 1200));
-      }
-
-      typingCharId.value = targetChar.id;
+      inputContent.value = '';
+      autoResize();
       scrollToBottom();
 
-      // 暫時性錯誤（503/逾時等）自動重試最多 3 次。重試只在「串流尚未開始」時進行
-      // ——503/逾時都發生在串流開始前，此時氣泡還沒建立，重試最乾淨、不會出現半截重複。
-      // 重試期間 typingCharId 仍是該成員，畫面持續顯示「正在輸入」，送出鍵也鎖著，杜絕插話打架。
-      const MAX_ATTEMPTS = 3;
-      let streamIdx = -1;
-      let streamStarted = false;
-      for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-        try {
-          const msg = await generateGroupAIResponseStream(groupId, targetChar.id, messages.value, members.value, {
-            onStart() {
-              streamStarted = true;
-              if (disableStreamDom) return;
-              messages.value.push({ id: 'streaming_' + Date.now(), groupId, charId: targetChar.id, content: '', createdAt: Date.now(), isStreaming: true });
-              streamIdx = messages.value.length - 1;
-              typingCharId.value = null;
-              scrollToBottom();
-            },
-            onChunk(text) {
-              if (disableStreamDom) return;
-              if (streamIdx !== -1) {
-                messages.value[streamIdx].content += text;
-                if (isNearBottom()) scrollToBottom();
-              }
-            }
-          });
-          if (streamIdx !== -1) {
-            if (msg) messages.value.splice(streamIdx, 1, msg);
-            else messages.value.splice(streamIdx, 1);
-          } else if (msg) {
-            typingCharId.value = null;
-            messages.value.push(msg);
-            scrollToBottom();
-          }
-          break; // 成功，跳出重試迴圈
-        } catch (err) {
-          console.error(`Group chat error (attempt ${attempt}/${MAX_ATTEMPTS}):`, err);
-          const startedStreaming = streamStarted;
-          if (streamIdx !== -1) { messages.value.splice(streamIdx, 1); streamIdx = -1; }
-          // 還沒開始串流 + 暫時性錯誤 + 還有次數 → 退避後重試（typingCharId 維持「正在輸入」）
-          if (!startedStreaming && attempt < MAX_ATTEMPTS && isTransientError(err)) {
-            typingCharId.value = targetChar.id;
-            await new Promise(r => setTimeout(r, 1000 * attempt));
-            continue;
-          }
-          window.toast_('回覆失敗：' + err.message);
-          break;
-        }
-      }
-      typingCharId.value = null;
-    }
+      return replyRound(pickReplyTargets(content, members.value));
+    })());
   } finally {
     typingCharId.value = null;
     groupReplying.value = false;
+    if (retryTargets.value.length) scrollToBottom(); // 提示列在對話最下面，要捲到看得見
+  }
+}
+
+// 重新回覆：只讓失敗（或沒人回）的角色再回一次，不新增使用者訊息。
+async function retryReply() {
+  if (typingCharId.value || groupReplying.value || !retryTargets.value.length) return;
+  const targets = retryTargets.value;
+  groupReplying.value = true;
+  retryTargets.value = [];
+  try {
+    await trackRound(groupId, replyRound(targets));
+  } finally {
+    typingCharId.value = null;
+    groupReplying.value = false;
+    if (retryTargets.value.length) scrollToBottom(); // 提示列在對話最下面，要捲到看得見
   }
 }
 </script>
 
 <style scoped>
 .page { height: 100%; }
+
+.retry-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 10px 4px 4px; padding: 6px 6px 6px 14px;
+  background: var(--surface2); border: .5px solid var(--border-2); border-radius: 14px;
+  color: var(--text-2); font-size: 13px;
+}
+.retry-text { flex: 1; min-width: 0; line-height: 1.4; }
+.retry-btn {
+  flex-shrink: 0; min-height: 44px; min-width: 96px; padding: 0 16px;
+  background: var(--rose-light); color: var(--rose-deep);
+  border: .5px solid var(--rose); border-radius: 12px;
+  font-size: 14px; font-family: inherit; cursor: pointer;
+}
+.retry-btn:active { opacity: .7; }
 
 .msg-bubble.streaming::after {
   content: '▍';
