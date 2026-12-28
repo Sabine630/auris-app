@@ -5,31 +5,31 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
 
-      <div class="ann-badge">P141 更新公告</div>
+      <div class="ann-badge">P142 更新公告</div>
 
       <div class="ann-pages">
         <transition name="ann-slide" mode="out-in">
           <div class="ann-page" :key="page">
 
-            <!-- 第一頁：P141。修復與改進（P138 動態模型清單、P139 膠囊信／群組重新回覆、P140 搜尋改版） -->
+            <!-- 第一頁：P142。日記改版 -->
             <template v-if="page === 0">
-              <div class="ann-title">修復與改進</div>
+              <div class="ann-title">日記改版</div>
               <div class="ann-items">
                 <div class="ann-item">
-                  <div class="ann-item-title">他也寫得成信了 ⏳</div>
-                  <div class="ann-item-desc">「寫給未來」勾選「他也寫一封」時，之前不管哪個角色都會失敗，這版修好了。寫好的信會跟你的一起封存，到期一起拆。</div>
+                  <div class="ann-item-title">日記會讀一整天的聊天 📔</div>
+                  <div class="ann-item-desc">以前只看最後幾句，現在會讀你和他當天<b>整段</b>的單人聊天。聊很多的日子，會從早到晚挑選，開頭和結尾都會顧到。</div>
                 </div>
                 <div class="ann-item">
-                  <div class="ann-item-title">搜尋聊天記錄好用多了 🔍</div>
-                  <div class="ann-item-desc">現在會先列出<b>所有</b>找到的訊息，最新的在最上面，有日期和前後文，點哪一則就跳到哪一則，關鍵字會標出來。聊很久的角色，也不會再卡在同一則舊訊息。<br><span style="opacity:.75">※ 簡體和繁體目前還是分開算，搜不到時可以換個寫法。</span></div>
+                  <div class="ann-item-title">自動日記補寫昨天 🌙</div>
+                  <div class="ann-item-desc">開啟自動日記的角色，會在你<b>當天第一次打開 Auris</b> 時，補寫昨天的日記，內容就是昨天聊的事。</div>
                 </div>
                 <div class="ann-item">
-                  <div class="ann-item-title">群組可以重新回覆 💬</div>
-                  <div class="ann-item-desc">角色沒回成功時，對話最下面會出現「重新回覆」，按了只有沒回的人會再回一次，不用重打字。</div>
+                  <div class="ann-item-title">手動日記寫今天 ✍️</div>
+                  <div class="ann-item-desc">手動生成會寫今天。如果今天還沒聊、昨天有聊而且昨天還沒寫，就會改寫昨天，畫面上會告訴你寫的是哪一天。</div>
                 </div>
                 <div class="ann-item">
-                  <div class="ann-item-title">模型清單可以更新 🤖</div>
-                  <div class="ann-item-desc">在<b>設定 → API</b> 選好供應商、填好金鑰後，按「更新清單」就會列出你能用的模型，新模型不必再手動輸入名稱。抓不到時會用內建清單。<br><span style="opacity:.75">※ Vertex AI 目前仍使用內建清單。</span></div>
+                  <div class="ann-item-title">額度與舊日記</div>
+                  <div class="ann-item-desc">聊很多的日子，寫一篇日記會比以前多用一些 AI 額度。以前寫好的日記都不會變動。</div>
                 </div>
               </div>
             </template>
@@ -72,7 +72,7 @@
 
               <div class="ann-guide-section">
                 <div class="ann-guide-label">確認版本</div>
-                <div class="ann-guide-text">設定頁最底部顯示 <strong>P141</strong> 即為最新版</div>
+                <div class="ann-guide-text">設定頁最底部顯示 <strong>P142</strong> 即為最新版</div>
               </div>
 
               <div class="ann-guide-section">
@@ -107,7 +107,7 @@ import { ref } from 'vue';
 
 const emit = defineEmits(['close']);
 // 頁數集中在此：指示點與「下一頁／我知道了」都依它算，加頁時不會漏改其中一處。
-// P141 為「修復與改進」與「更新指引」兩頁。增減頁面時只改這個常數即可。
+// P142 為「修復與改進」與「更新指引」兩頁。增減頁面時只改這個常數即可。
 const PAGE_COUNT = 2;
 const page = ref(0);
 
