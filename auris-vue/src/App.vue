@@ -57,7 +57,7 @@ import { keyboardAccessoryInset } from './services/keyboardAccessory.js';
 import BottomNav from './components/BottomNav.vue';
 import AnnouncementModal from './components/AnnouncementModal.vue';
 
-const ANNOUNCEMENT_VERSION = 'P141';
+const ANNOUNCEMENT_VERSION = 'P142';
 const showAnnouncement = ref(false);
 
 // ── 全域 confirm modal ─────────────────────────────────────────────────────
