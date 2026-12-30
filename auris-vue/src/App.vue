@@ -46,7 +46,7 @@ import { ref, onMounted, computed, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { globalStore } from './store/index.js';
 import { getSetting, setSetting, dbAll, dbIdx, dbIdxCount, dbGet, dbDel } from './services/db.js';
-import { generateDiary, generatePost, resolveDiaryTarget } from './services/contentEngine.js';
+import { runDailyAutoGen } from './services/dailyAutoGen.js';
 import { generateCycleCareMessage, generateScheduleMessage, generateMissYouMessage, generateDailyQuestion, hasUnrepliedProactive, processDueBusyReply, generateCapsuleDueMessage } from './services/chatEngine.js';
 import { runMonthlyReviews } from './services/reviewEngine.js';
 import { dueCapsules, markDueResult } from './services/capsules.js';
@@ -239,43 +239,6 @@ function syncRootBg(theme) {
   document.body.setAttribute('data-theme', theme || 'cream');
 }
 watch(() => globalStore.theme, syncRootBg, { immediate: true });
-
-async function runDailyAutoGen() {
-  try {
-    const today = localDateKey();
-    const lastDate = await getSetting('last_auto_gen_date');
-    if (lastDate === today) return;
-    // 去重 key 改為「跑完之後」才寫（#4）：原本先寫 key 再生成，整批 API 失敗（斷網／額度）
-    // 時當天內容靜默丟失、不再重試。
-
-    const chars = await dbAll('characters');
-    let count = 0;
-    let hadError = false;
-    for (const c of chars) {
-      if (c.autoDiary) {
-        // P142：自動日記寫「昨天」（今天才剛開始，沒有可寫的對話）；昨天已有日記就不寫
-        try {
-          const target = await resolveDiaryTarget(c.id, 'auto');
-          if (!target.blocked) {
-            const r = await generateDiary(c.id, { mode: 'auto', target });
-            if (r) count++;
-          }
-        } catch (_) { hadError = true; }
-      }
-      if (c.autoPost) {
-        try { const r = await generatePost(c.id); if (r) count++; } catch (_) { hadError = true; }
-      }
-    }
-    // 整批全失敗（有嘗試但一則都沒成功）就不寫 key，下次開 app 重試；沒有任何自動項目要跑
-    // （count 0 且無錯）仍寫 key，避免每次開 app 空轉。
-    // 貼文無獨立當日去重，但因 key 只在 count>0（至少一則成功）時寫，重試只發生在「一則都沒成功」時，
-    // 屆時沒有既存貼文可重複——日記另有 diaries.some 天然去重，故無重複風險。
-    if (!(count === 0 && hadError)) {
-      await setSetting('last_auto_gen_date', today);
-    }
-    if (count > 0) window.toast_?.(`已自動生成今日內容（${count} 則）`);
-  } catch (_) {}
-}
 
 // 主動訊息之間至少間隔的時間，避免一次冒出好幾則互不相關的開場白（可調）。
 const PROACTIVE_MIN_GAP_MS = 3 * 60 * 60 * 1000; // 3 小時
@@ -474,6 +437,10 @@ async function runAllProactive() {
   }
 }
 
+function onVisibilityAutoGen() {
+  if (document.visibilityState === 'visible') runDailyAutoGen({ trigger: 'resume' });
+}
+
 let timer;
 let schedTimer;
 onMounted(async () => {
@@ -503,7 +470,9 @@ onMounted(async () => {
   }
 
   // Daily auto-generation (runs silently in background, P50)
-  runDailyAutoGen();
+  // P143：切回前景時也檢查（換日或有待重試的日記），執行鎖在 service 內
+  runDailyAutoGen({ trigger: 'cold' });
+  document.addEventListener('visibilitychange', onVisibilityAutoGen);
 
   // 回憶月報（P111 D1）：每月首次開 app 背景補生成上個月的「我們的這個月」＋通知
   runMonthlyReviews();
@@ -528,6 +497,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  document.removeEventListener('visibilitychange', onVisibilityAutoGen);
   document.removeEventListener('focusin', onGlobalFocusIn);
   document.removeEventListener('focusout', onGlobalFocusOut);
   clearFocusScrollTimers();

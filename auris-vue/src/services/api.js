@@ -125,7 +125,7 @@ export async function sendLLMRequest(messages, customConfig = {}) {
   const sysMsg = messages.find(m => m.role === 'system');
   const chatMsgs = messages.filter(m => m.role !== 'system');
 
-  const { fullText } = await callLLM({
+  const { fullText, truncated } = await callLLM({
     ...config,
     system: sysMsg?.content || '',
     messages: chatMsgs,
@@ -138,5 +138,7 @@ export async function sendLLMRequest(messages, customConfig = {}) {
       presence_penalty: customConfig.presence_penalty ?? 0.2,
     },
   });
+  // P143：覆蓋既有內容的呼叫端（日記重寫）不接受被截斷的半篇
+  if (customConfig.requireComplete && truncated) throw new Error('回覆被截斷，請再試一次');
   return fullText;
 }

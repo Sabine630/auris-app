@@ -34,6 +34,15 @@ export function messagesOfDay(msgs, dateKey) {
   return out.sort((a, b) => a.createdAt - b.createdAt);
 }
 
+// P143：使用者自己那天有沒有開口。角色主動傳的訊息（想你、每日一問、定時提醒…）不算；
+// 只傳圖片算開口，輕觸動作不算。只用來決定寫哪一天，日記內容仍讀得到角色的訊息。
+export function userSpokeOn(msgs, dateKey) {
+  return (msgs || []).some(m => m && m.role === 'user' && m.type !== 'touch'
+    && Number.isFinite(m.createdAt)
+    && (String(m.content || '').trim() || m.image)
+    && localDateKey(new Date(m.createdAt)) === dateKey);
+}
+
 // 挑出要送給 AI 的對話。總字數超過上限時從早到晚「均勻」挑，頭尾一定保留。
 // 回傳 { items:[{role,text}], total（當天可用則數）, picked, chars }
 export function pickDayChat(msgs, dateKey, { perMsgMax = DIARY_PER_MSG_MAX, totalMax = DIARY_TOTAL_MAX } = {}) {
@@ -60,7 +69,8 @@ export function formatDayChat(items, charName, userLabel) {
 // 決定要寫哪一天。
 //  mode 'auto'：永遠寫昨天；昨天已有日記 → blocked。
 //  mode 'manual'：寫今天；今天已有日記 → blocked（維持原提示）；
-//    今天還沒對話、昨天有對話且昨天還沒日記 → 改寫昨天（過了午夜才按的人）。
+//    今天使用者還沒開口：昨天已有日記 → needsConfirm（先問要不要仍寫今天）；
+//    昨天使用者有開口且沒日記 → 改寫昨天（過了午夜才按的人）。
 export function chooseDiaryTarget({ mode, msgs, diaryDates, now = new Date() }) {
   const todayK = localDateKey(now);
   const yK = yesterdayKey(now);
@@ -69,9 +79,9 @@ export function chooseDiaryTarget({ mode, msgs, diaryDates, now = new Date() }) 
     return { dateKey: yK, kind: 'yesterday', blocked: has(yK) };
   }
   if (has(todayK)) return { dateKey: todayK, kind: 'today', blocked: true };
-  const todayCount = messagesOfDay(msgs, todayK).length;
-  if (todayCount === 0 && !has(yK) && messagesOfDay(msgs, yK).length > 0) {
-    return { dateKey: yK, kind: 'yesterday', blocked: false, switched: true };
+  if (!userSpokeOn(msgs, todayK)) {
+    if (has(yK)) return { dateKey: todayK, kind: 'today', blocked: false, needsConfirm: true };
+    if (userSpokeOn(msgs, yK)) return { dateKey: yK, kind: 'yesterday', blocked: false, switched: true };
   }
   return { dateKey: todayK, kind: 'today', blocked: false };
 }

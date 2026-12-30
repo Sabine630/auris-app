@@ -1,7 +1,7 @@
 # Auris — 架構規格說明
 
 > 維護這份文件的原則：每次新增頁面、服務、或重要設計決策時一起更新。  
-> 最後更新：2026-12-28（P142）
+> 最後更新：2026-12-30（P143）
 
 ---
 
@@ -104,6 +104,7 @@ graph TD
 | `theme` | 主題名稱（`cream` / `warm` / `dark` / `gray` / `ocean` / `matcha`） |
 | `me_settings` | 使用者自身設定物件（名字、年齡、個性等）；玩家頭像 `avatar`（emoji 或圖片 base64，P62）；生理期欄位 `cycleEnabled` / `lastPeriodStart` / `cycleLength` / `periodLength`（P59，全本地）；玩家作息欄位 `workTime` / `workPlace` / `restTime`（P63） |
 | `onboarding_done` | `true` = 已完成新手引導 |
+| `auto_gen_state` | 當天每角色自動日記／貼文的結果與嘗試次數（P143，換日重置） |
 | `last_auto_gen_date` | 最後一次自動生成日期（`YYYY-MM-DD`），防重複觸發 |
 | `last_seen_announcement` | 最後看過的更新公告版本（P53），用於決定是否彈出公告 |
 | `chat_format_style` | 聊天動作排版開關（P78），`true` 時 `*動作*` 渲染成斜體旁白、`「對話」`上色 |
@@ -508,6 +509,9 @@ globalStore = {
 
 ## 8. Components 元件與 UI 系統
 
+### `MessageActionSheet.vue`／`EditContentModal.vue`
+聊天室長按選單與角色回覆編輯彈窗（P143）。狀態在元件內，父層用 ref 呼叫 `open(msg)`，開關與打字不重繪訊息列表。
+
 ### `BottomNav.vue`
 - 使用 `useRoute()` 判斷當前路由。
 - `.kb-hidden`：鍵盤拉起時隱藏整個導覽列，優化手機打字體驗。
@@ -568,6 +572,12 @@ P114 起 SettingsView 切換主題時同步 `auris-theme` localStorage；`index.
 ---
 
 ## 12. 版本更新紀錄
+
+### P143（2026-12-30）日記失敗重試與重寫、聊天室提速
+- 新增 `services/dailyAutoGen.js`：`runDailyAutoGen({ trigger: 'cold'|'resume' })` 自 App.vue 移出；狀態存 settings `auto_gen_state`；每角色日記／貼文各最多 3 次；`visibilitychange` 回前景也呼叫；模組鎖＋`navigator.locks`。
+- `diaryDay.userSpokeOn`；`chooseDiaryTarget` 手動模式可回 `needsConfirm`。
+- `contentEngine.rewriteDiary(id, { shouldCommit })`；`sendLLMRequest` 支援 `requireComplete`（截斷即拋錯）。
+- 新增 `components/MessageActionSheet.vue`、`components/EditContentModal.vue`（以 ref `open(msg)` 呼叫，父層不因開關／打字重繪）；記憶抽屜內容開啟才掛載。
 
 ### P142（2026-12-28）日記讀當天整段對話
 - 新增 `services/diaryDay.js`（純函式）：`messagesOfDay`／`pickDayChat`（每則 ≤200 字、總 ≤6000 字，超過均勻挑選頭尾必留）／`chooseDiaryTarget`／`yesterdayKey`。`contentEngine.generateDiary(charId, { mode, now, target })` 改讀目標日期的對話，新增 `resolveDiaryTarget(charId, mode)`。

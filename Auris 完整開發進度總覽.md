@@ -1,7 +1,7 @@
 # 🎨 Auris 完整開發進度總覽
 
-**最後更新**：2026-12-28
-**當前版本**：P142（日記讀當天整段對話、自動日記寫昨天）
+**最後更新**：2026-12-30
+**當前版本**：P143（日記失敗重試與重寫、聊天室長按與編輯提速）
 **狀態**：上線後持續優化中
 
 ---
@@ -2163,7 +2163,7 @@ if (mmdd(char.birthday) === today) parts.push('今天是「' + char.name + '」�
 | `__tests__/useModelList.test.js`、`modelCatalog.test.js`、`groupReply.test.js` | 改寫／新增（修前 13 項失敗） |
 
 ---
-### P142 日記讀「那一天」的整段對話（2026-12-28，當前版本）
+### P142 日記讀「那一天」的整段對話（2026-12-28）
 
 **動機**：日記只寫到最後幾句——`generateDiary` 把最近 8 則（每則前 60 字、不看日期）當「今天的對話」；自動日記又在當天第一次開 App 就寫，標成今天，實際寫的是前一天或更早的事。
 
@@ -2182,6 +2182,25 @@ if (mmdd(char.birthday) === today) parts.push('今天是「' + char.name + '」�
 | `App.vue` | `runDailyAutoGen` 日記改寫昨天並以昨天去重 |
 | `views/DiaryView.vue`、`views/CharEditView.vue` | 手動流程與提示文字 |
 | `services/__tests__/diaryDay.test.js`、`contentEngine.test.js` | 新增 |
+
+---
+### P143 日記失敗重試與重寫、長訊息聊天室提速（2026-12-30，當前版本）
+
+**動機**（使用者回報）：自動日記沒寫出來也沒提示（貼文成功時當天不再重試）；角色主動訊息被當成「今天有聊」；寫過的日記無法補進後續聊天；訊息很多的角色長按與編輯很卡。
+
+**做法**
+- 新增 `services/dailyAutoGen.js`（自 App.vue 移出）：每角色的日記／貼文各自記當天結果（settings `auto_gen_state`），錯誤或空回應會重試、一天最多 3 次；冷啟動間隔 2 分鐘、切回前景間隔 30 分鐘；切回前景也檢查換日；執行鎖（含 `navigator.locks`）。舊 `last_auto_gen_date` 銜接：更新當天已跑過者貼文不重發。日記沒寫成時 toast「昨天的日記沒寫成」，每天一次。
+- 「今天／昨天有沒有聊」只算使用者的話（`userSpokeOn`）；手動寫日記時今天沒聊且昨天已有日記會先詢問。
+- 日記詳情「重寫這篇」（`rewriteDiary`）：完整生成成功才覆蓋；失敗、空白、截斷、拒答、中途離開都保留舊文；該日無聊天紀錄不呼叫 AI。
+- 聊天室：長按選單 `MessageActionSheet.vue`、編輯彈窗 `EditContentModal.vue` 拆成元件，按壓回饋直接改 class，這三者不再重繪訊息列表；記憶抽屜打開才畫內容。
+- 不改資料庫結構。
+
+| 檔案 | 改動 |
+|---|---|
+| `services/dailyAutoGen.js`、`components/MessageActionSheet.vue`、`components/EditContentModal.vue` | **新增** |
+| `services/contentEngine.js`、`services/diaryDay.js`、`services/api.js`、`services/chatEngine.js` | 重寫日記、使用者發言判斷、截斷拒收、匯出 `isRefusalReply` |
+| `App.vue`、`views/ChatRoomView.vue`、`views/DiaryView.vue`、`views/DiaryDetailView.vue` | 接線與介面 |
+| `services/__tests__/dailyAutoGen.test.js`、`diaryRewrite.test.js`、`diaryDay.test.js` | 新增測試 |
 
 ---
 ## 🎨 當前技術棧（Vue 版現況）

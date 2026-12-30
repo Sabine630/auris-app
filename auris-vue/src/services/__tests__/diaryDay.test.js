@@ -135,3 +135,27 @@ describe('chooseDiaryTarget', () => {
     expect(r).toMatchObject({ dateKey: '2026-07-17', blocked: true });
   });
 });
+
+describe('P143：有沒有聊只算使用者的話', () => {
+  const now = new Date(2026, 11, 29, 16);
+  const mon = { role: 'user', content: '週一聊', createdAt: new Date(2026, 11, 28, 21).getTime() };
+  const proactive = { role: 'assistant', content: '在幹嘛', createdAt: new Date(2026, 11, 29, 9).getTime() };
+  const pick = (msgs, diaryDates = []) => chooseDiaryTarget({ mode: 'manual', msgs, diaryDates, now });
+
+  it('今天只有角色主動訊息、昨天沒日記：改寫昨天', () => {
+    expect(pick([mon, proactive])).toMatchObject({ dateKey: '2026-12-28', switched: true });
+  });
+  it('昨天已有日記：要先確認', () => {
+    expect(pick([mon, proactive], ['2026-12-28'])).toMatchObject({ dateKey: '2026-12-29', needsConfirm: true });
+  });
+  it('昨天只有角色訊息：不算昨天有聊', () => {
+    const y = { ...proactive, createdAt: mon.createdAt };
+    expect(pick([y, proactive])).toMatchObject({ dateKey: '2026-12-29' });
+    expect(pick([y, proactive]).switched).toBeUndefined();
+  });
+  it('今天只傳圖片算有聊', () => {
+    const img = { role: 'user', content: '', image: 'data:image/png;base64,x', createdAt: proactive.createdAt };
+    expect(pick([mon, img]).needsConfirm).toBeUndefined();
+    expect(pick([mon, img]).dateKey).toBe('2026-12-29');
+  });
+});

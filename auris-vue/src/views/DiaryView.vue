@@ -71,6 +71,7 @@ const diaryList = ref([]);
 const filterCharId = ref('all');
 const showGenPanel = ref(false);
 const isGenerating = ref(false);
+let isDeciding = false; // 決定寫哪一天／等確認框的期間，擋連按
 
 const genTargetChar = computed(() => {
   if (filterCharId.value !== 'all') {
@@ -126,16 +127,24 @@ function fmtDate(dateStr) {
 }
 
 async function doGenerate() {
-  if (!genTargetChar.value || isGenerating.value) return;
+  if (!genTargetChar.value || isGenerating.value || isDeciding) return;
   const charId = genTargetChar.value.id;
 
   // P142：手動寫今天；今天還沒聊、昨天有聊且沒日記時改寫昨天
-  const target = await resolveDiaryTarget(charId, 'manual');
-  if (target.blocked) {
-    window.toast_('今天已經生成過日記了');
-    return;
+  // P143：「有沒有聊」只算使用者說的話；今天沒聊且昨天已有日記時先問
+  isDeciding = true;
+  let target;
+  try {
+    target = await resolveDiaryTarget(charId, 'manual');
+    if (target.blocked) {
+      window.toast_('今天已經生成過日記了');
+      return;
+    }
+    if (target.needsConfirm && !await window.confirm_('今天還沒聊天，還是要寫嗎？')) return;
+    if (target.switched) window.toast_('今天還沒聊天，這篇會寫昨天的日記');
+  } finally {
+    isDeciding = false;
   }
-  if (target.switched) window.toast_('今天還沒聊天，這篇會寫昨天的日記');
 
   isGenerating.value = true;
   try {
