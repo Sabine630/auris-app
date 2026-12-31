@@ -5,31 +5,31 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
 
-      <div class="ann-badge">P143 更新公告</div>
+      <div class="ann-badge">P144 更新公告</div>
 
       <div class="ann-pages">
         <transition name="ann-slide" mode="out-in">
           <div class="ann-page" :key="page">
 
-            <!-- 第一頁：P143。日記補強、編輯更順 -->
+            <!-- 第一頁：P144。聊很久也不卡 -->
             <template v-if="page === 0">
-              <div class="ann-title">日記補強、編輯更順</div>
+              <div class="ann-title">聊很久也不卡</div>
               <div class="ann-items">
                 <div class="ann-item">
-                  <div class="ann-item-title">日記沒寫成會再試 🔁</div>
-                  <div class="ann-item-desc">昨天的日記沒寫成時會告訴你，之後打開 Auris 會自動再試，一天最多 3 次。失敗重試可能會多用一點 AI 額度。</div>
+                  <div class="ann-item-title">進聊天室更快 ⚡</div>
+                  <div class="ann-item-desc">聊很多的角色會先顯示最近的訊息，往上滑自動接上更早的，舊訊息一則都沒少。</div>
                 </div>
                 <div class="ann-item">
-                  <div class="ann-item-title">日記可以重寫 ✍️</div>
-                  <div class="ann-item-desc">打開日記按「重寫這篇」，就能把後來聊的內容寫進去。新的寫成功才會取代舊的，每次會用一次 AI 額度。</div>
+                  <div class="ann-item-title">打字更順 ✨</div>
+                  <div class="ann-item-desc">聊天框打字、儲存編輯不再頓。</div>
                 </div>
                 <div class="ann-item">
-                  <div class="ann-item-title">還沒聊天會先問 💬</div>
-                  <div class="ann-item-desc">今天還沒聊、昨天已有日記時，手動新增會先問你要不要寫。</div>
+                  <div class="ann-item-title">看舊訊息不被拉走 📖</div>
+                  <div class="ann-item-desc">往上翻的時候角色回覆或傳新訊息，畫面停在原地。</div>
                 </div>
                 <div class="ann-item">
-                  <div class="ann-item-title">編輯更順 ✨</div>
-                  <div class="ann-item-desc">聊很久的角色，長按選單和編輯內容不再那麼卡。</div>
+                  <div class="ann-item-title">一鍵回到最新 ⬇️</div>
+                  <div class="ann-item-desc">往上翻時右下角會出現向下箭頭，按一下就回到最新訊息。</div>
                 </div>
               </div>
             </template>
@@ -72,7 +72,7 @@
 
               <div class="ann-guide-section">
                 <div class="ann-guide-label">確認版本</div>
-                <div class="ann-guide-text">設定頁最底部顯示 <strong>P143</strong> 即為最新版</div>
+                <div class="ann-guide-text">設定頁最底部顯示 <strong>P144</strong> 即為最新版</div>
               </div>
 
               <div class="ann-guide-section">
@@ -107,7 +107,7 @@ import { ref } from 'vue';
 
 const emit = defineEmits(['close']);
 // 頁數集中在此：指示點與「下一頁／我知道了」都依它算，加頁時不會漏改其中一處。
-// P143 為「日記補強、編輯更順」與「更新指引」兩頁。增減頁面時只改這個常數即可。
+// P144 為「聊很久也不卡」與「更新指引」兩頁。增減頁面時只改這個常數即可。
 const PAGE_COUNT = 2;
 const page = ref(0);
 
