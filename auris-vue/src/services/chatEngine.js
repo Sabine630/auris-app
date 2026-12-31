@@ -615,7 +615,7 @@ export async function sendUserMessage(charId, content, image = null) {
 // 藉此與「角色在戲裡說『我不能答應你』」這種正常演出區分，降低誤判。
 const REFUSAL_OPENER_RE = /^\s*(很?抱歉[，,]?\s*(但|我)|我(很)?(無法|不能|沒?辦法|不會)(繼續|協助|幫|提供|寫|生成|描述|扮演|回應)|我不(能|會)(幫|協助|提供)|作為(一個)?\s*(AI|人工智慧|語言模型|大型語言)|I['’]?m sorry|I can(no|['’])t|I cannot|I am (unable|not able)|I['’]?m not able|I won['’]?t\s)/i;
 
-function isRefusalReply(text) {
+export function isRefusalReply(text) {
   const t = (text || '').trim();
   if (!t) return false;
   if (!REFUSAL_OPENER_RE.test(t)) return false;

@@ -62,7 +62,7 @@
             <div v-else class="msg-av-spacer"></div>
             <div class="msg me">
               <img v-if="m.image" :src="m.image" class="msg-image msg-image-me" @click="viewImage(m.image)" />
-              <div class="msg-bubble" :class="{ 'long-pressing': pressingMsgId === m.id }" :data-msg-id="m.id" data-role="user" v-html="m.content ? formatContent(m.content, globalStore.chatFormatStyle) : ''" @touchstart="startPress($event, m)" @touchmove="cancelPress" @touchend="cancelPress" @touchcancel="cancelPress" @mousedown="startPress($event, m)" @mousemove="cancelPress" @mouseup="cancelPress" @mouseleave="cancelPress" @contextmenu.prevent v-show="!!m.content"></div>
+              <div class="msg-bubble" :data-msg-id="m.id" data-role="user" v-html="m.content ? formatContent(m.content, globalStore.chatFormatStyle) : ''" @touchstart="startPress($event, m)" @touchmove="cancelPress" @touchend="cancelPress" @touchcancel="cancelPress" @mousedown="startPress($event, m)" @mousemove="cancelPress" @mouseup="cancelPress" @mouseleave="cancelPress" @contextmenu.prevent v-show="!!m.content"></div>
               <div v-if="m.reaction" class="msg-reaction" @click="removeReaction(m)">{{ m.reaction }}</div>
               <div v-if="isLastInGroup(i)" class="msg-time"><span v-if="showRead(m)" class="msg-read">已讀</span>{{ fmtT(m.createdAt) }}</div>
             </div>
@@ -76,13 +76,13 @@
                 <span v-else>{{ cAvatar || '🌸' }}</span>
               </div>
               <div class="msg them">
-                <div class="msg-bubble" :class="{ 'long-pressing': pressingMsgId === m.id, streaming: m.isStreaming }" :data-msg-id="m.id" data-role="assistant" v-html="formatContent(m.content, globalStore.chatFormatStyle)" @touchstart="startPress($event, m)" @touchmove="cancelPress" @touchend="cancelPress" @touchcancel="cancelPress" @mousedown="startPress($event, m)" @mousemove="cancelPress" @mouseup="cancelPress" @mouseleave="cancelPress" @contextmenu.prevent></div>
+                <div class="msg-bubble" :class="{ streaming: m.isStreaming }" :data-msg-id="m.id" data-role="assistant" v-html="formatContent(m.content, globalStore.chatFormatStyle)" @touchstart="startPress($event, m)" @touchmove="cancelPress" @touchend="cancelPress" @touchcancel="cancelPress" @mousedown="startPress($event, m)" @mousemove="cancelPress" @mouseup="cancelPress" @mouseleave="cancelPress" @contextmenu.prevent></div>
                 <div v-if="m.reaction" class="msg-reaction" @click="removeReaction(m)">{{ m.reaction }}</div>
                 <div v-if="isLastInGroup(i)" class="msg-time">{{ fmtT(m.createdAt) }}</div>
               </div>
             </div>
             <div v-else class="msg-cont them">
-              <div class="msg-bubble" :class="{ 'long-pressing': pressingMsgId === m.id, streaming: m.isStreaming }" :data-msg-id="m.id" data-role="assistant" v-html="formatContent(m.content, globalStore.chatFormatStyle)" @touchstart="startPress($event, m)" @touchmove="cancelPress" @touchend="cancelPress" @touchcancel="cancelPress" @mousedown="startPress($event, m)" @mousemove="cancelPress" @mouseup="cancelPress" @mouseleave="cancelPress" @contextmenu.prevent></div>
+              <div class="msg-bubble" :class="{ streaming: m.isStreaming }" :data-msg-id="m.id" data-role="assistant" v-html="formatContent(m.content, globalStore.chatFormatStyle)" @touchstart="startPress($event, m)" @touchmove="cancelPress" @touchend="cancelPress" @touchcancel="cancelPress" @mousedown="startPress($event, m)" @mousemove="cancelPress" @mouseup="cancelPress" @mouseleave="cancelPress" @contextmenu.prevent></div>
               <div v-if="m.reaction" class="msg-reaction msg-reaction-cont" @click="removeReaction(m)">{{ m.reaction }}</div>
               <div v-if="isLastInGroup(i)" class="msg-time">{{ fmtT(m.createdAt) }}</div>
             </div>
@@ -254,6 +254,8 @@
     <!-- Memory Drawer -->
     <div class="menu-overlay" v-if="showMemDrawer" @click="showMemDrawer = false"></div>
     <div class="mem-drawer" :class="{ open: showMemDrawer }">
+      <!-- P143：打開時才畫內容（幾百條記憶不再拖慢每次重繪） -->
+      <template v-if="drawerMounted">
       <div class="mem-drawer-hd">
         <span>記憶抽屜</span>
         <div style="display:flex;align-items:center;gap:8px">
@@ -481,60 +483,16 @@
           <span>{{ openThreads.length }} 件進行中・資料只保存在此裝置</span>
         </div>
       </template>
+      </template>
     </div>
 
-    <!-- Message Action Sheet -->
-    <div class="msg-sheet-mask show" v-if="activeMsg" @click="activeMsg = null"></div>
-    <div class="msg-sheet show" v-if="activeMsg">
-      <div class="msg-react-bar">
-        <div v-for="e in REACTIONS" :key="e" class="msg-react-opt" :class="{ sel: activeMsg.reaction === e }" @click="setReaction(activeMsg, e)">{{ e }}</div>
-      </div>
-      <div class="msg-sheet-item" @click="doCopy(activeMsg)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/></svg>
-        <span>複製</span>
-      </div>
-      <div class="msg-sheet-item" v-if="activeMsg.content" @click="openKeepsake(activeMsg)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-        <span>收藏成回憶</span>
-      </div>
-      <div class="msg-sheet-item" v-if="activeMsg.content" @click="openShareCard(activeMsg)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
-        <span>分享成卡片</span>
-      </div>
-      <div class="msg-sheet-item" v-if="isLatestUserMsg(activeMsg)" @click="doEditAndResend(activeMsg)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-        <span>編輯並重傳</span>
-      </div>
-      <div class="msg-sheet-item" v-if="isLatestAiMsg(activeMsg)" @click="doRegenerate(activeMsg)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 12a9 9 0 019-9 9.75 9.75 0 016.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 01-9 9 9.75 9.75 0 01-6.74-2.74L3 16"/><path d="M3 21v-5h5"/></svg>
-        <span>重新生成回覆</span>
-      </div>
-      <div class="msg-sheet-item" v-if="activeMsg.role === 'assistant' && activeMsg.type !== 'hv' && activeMsg.content" @click="openEditContent(activeMsg)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-        <span>編輯內容</span>
-      </div>
-      <div class="msg-sheet-cancel" @click="activeMsg = null">取消</div>
-    </div>
+    <!-- Message Action Sheet（P143：獨立元件，開關選單不重繪訊息列表） -->
+    <MessageActionSheet ref="actionSheet" :messages="messages"
+      @react="setReaction" @copy="doCopy" @keepsake="openKeepsake" @share="openShareCard"
+      @edit-resend="doEditAndResend" @regenerate="doRegenerate" @edit-content="openEditContent" />
 
-    <!-- 角色回覆就地編輯（P136）：只給角色訊息用，使用者側維持「編輯並重傳」不動 -->
-    <div class="menu-overlay" v-if="editContentMsg" @click="cancelEditContent"></div>
-    <div class="bottom-menu" :style="{ display: editContentMsg ? 'block' : 'none' }">
-      <div style="padding:20px 16px 8px;text-align:center">
-        <div style="font-weight:500;font-size:15px;margin-bottom:6px">編輯內容</div>
-        <div style="font-size:12px;color:var(--text-3);font-weight:300;line-height:1.6">
-          只改這則訊息的文字，不會觸發重新生成，也不影響其他訊息。
-        </div>
-      </div>
-      <div style="padding:0 16px 8px">
-        <textarea class="mem-edit-content" v-model="editContentText" rows="5" style="width:100%;box-sizing:border-box"></textarea>
-      </div>
-      <div style="display:flex;gap:10px;padding:12px 16px 20px">
-        <button @click="cancelEditContent"
-          style="flex:1;padding:12px;border-radius:12px;background:var(--surface);color:var(--text);border:.5px solid var(--border);font-size:14px;font-weight:400;cursor:pointer">取消</button>
-        <button @click="saveEditContent" :disabled="!editContentText.trim()"
-          style="flex:1;padding:12px;border-radius:12px;background:var(--rose);color:#fff;border:none;font-size:14px;font-weight:500;cursor:pointer">儲存</button>
-      </div>
-    </div>
+    <!-- 角色回覆就地編輯（P136；P143 拆成元件，打字不重繪訊息列表） -->
+    <EditContentModal ref="editModal" :save="saveEditContent" />
 
     <!-- 收藏成回憶（P106 D2）：選填一行備註後存快照 -->
     <div class="msg-sheet-mask show" v-if="keepsakeMsg" @click="keepsakeMsg = null"></div>
@@ -589,8 +547,10 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, nextTick, onUnmounted } from 'vue';
+import { ref, computed, onMounted, nextTick, onUnmounted, watch } from 'vue';
 import ChatSearch from '../components/ChatSearch.vue';
+import MessageActionSheet from '../components/MessageActionSheet.vue';
+import EditContentModal from '../components/EditContentModal.vue';
 import { useRoute, useRouter } from 'vue-router';
 import { dbGet, dbIdx, dbDel, dbPut, getSetting, setSetting, stripUnsafeImage, clearChatData } from '../services/db.js';
 import { readImportJsonFile, validateChatImport } from '../services/importValidation.js';
@@ -666,15 +626,12 @@ function toggleVoice() {
 const meAvatar = ref('🙂');
 
 // ── Long Press & Actions State ──
-const activeMsg = ref(null);
-const pressingMsgId = ref(null);
+const actionSheet = ref(null);
+const editModal = ref(null);
+let pressEl = null; // P143：按壓回饋直接改 class，不走響應式（否則整個訊息列表重繪）
 let pressTimer = null;
 let pressStartXY = null;
 const editingMsgRef = ref(null);
-
-// ── 角色回覆就地編輯（P136）：獨立於「編輯並重傳」的輸入列流程，避免混用出事 ──
-const editContentMsg = ref(null);    // 正在編輯的訊息物件（null＝modal 未開啟）
-const editContentText = ref('');     // textarea 內容
 
 // ── 輕觸互動（P96）──────────────────────────────────────────────────────
 // 長按角色頭像（header／訊息旁）跳出動作選單；動作以 type:'touch' 訊息落庫並進 AI history
@@ -756,7 +713,6 @@ const newMemTitle = ref('');
 const newMemContent = ref('');
 const sumCount = 20;
 let isAutoSumming = false;
-const REACTIONS = ['❤️', '😂', '👍', '😮', '😢', '🙏'];
 
 // ── 我們的默契（P112 D4）──
 const memTab = ref('mem');
@@ -1026,6 +982,15 @@ async function switchMemTab(tab) {
   memTab.value = tab;
   if (tab === 'thread') await markThreadsSeen();
 }
+
+// 關閉時等滑出動畫跑完才卸下內容
+const drawerMounted = ref(false);
+let drawerTimer = null;
+watch(showMemDrawer, (open) => {
+  clearTimeout(drawerTimer);
+  if (open) drawerMounted.value = true;
+  else drawerTimer = setTimeout(() => { drawerMounted.value = false; }, 400);
+});
 
 async function openMemDrawer() {
   await loadChatMems();
@@ -1812,12 +1777,15 @@ function startPress(e, m) {
   if (m.isEditing) return;
   const t = e.touches ? e.touches[0] : e;
   pressStartXY = { x: t.clientX, y: t.clientY };
-  pressingMsgId.value = m.id;
-  
+  clearPressFeedback();
+  pressEl = e.currentTarget;
+  pressEl?.classList.add('long-pressing');
+
+  clearTimeout(pressTimer);
   pressTimer = setTimeout(() => {
-    pressingMsgId.value = null;
+    clearPressFeedback();
     if (navigator.vibrate) navigator.vibrate(20);
-    activeMsg.value = m;
+    actionSheet.value?.open(m);
   }, 380);
 }
 
@@ -1830,23 +1798,13 @@ function cancelPress(e) {
     clearTimeout(pressTimer);
     pressTimer = null;
   }
-  pressingMsgId.value = null;
+  clearPressFeedback();
   pressStartXY = null;
 }
 
-// ── Action Sheet Checks ──
-function isLatestUserMsg(m) {
-  if (m.role !== 'user') return false;
-  const userMsgs = messages.value.filter(x => x.role === 'user');
-  if (!userMsgs.length) return false;
-  return userMsgs[userMsgs.length - 1].id === m.id;
-}
-
-function isLatestAiMsg(m) {
-  if (m.role !== 'assistant') return false;
-  const aiMsgs = messages.value.filter(x => x.role === 'assistant');
-  if (!aiMsgs.length) return false;
-  return aiMsgs[aiMsgs.length - 1].id === m.id;
+function clearPressFeedback() {
+  pressEl?.classList.remove('long-pressing');
+  pressEl = null;
 }
 
 // ── Action Implementations ──
@@ -1878,7 +1836,6 @@ function copyTextSync(text) {
 
 function doCopy(m) {
   const ok = copyTextSync(m.content);
-  activeMsg.value = null;
   window.toast_(ok ? '已複製' : '複製失敗，請手動選取');
 }
 
@@ -1887,7 +1844,6 @@ const keepsakeMsg = ref(null);
 const keepsakeNote = ref('');
 
 function openKeepsake(m) {
-  activeMsg.value = null;
   keepsakeNote.value = '';
   keepsakeMsg.value = m;
 }
@@ -1940,7 +1896,6 @@ function findPrevTextMsg(m) {
 }
 
 function openShareCard(m) {
-  activeMsg.value = null;
   shareMsg.value = m;
   shareGroup.value = msgGroupOf(m);
   shareWholeGroup.value = true;
@@ -1985,21 +1940,13 @@ function closeShareCard() {
 // ── 角色回覆就地編輯（P136）─────────────────────────────────────────────
 // 只給角色回覆用；使用者訊息側維持既有「編輯並重傳」，兩者後果差很多不可混用。
 function openEditContent(m) {
-  activeMsg.value = null;
-  editContentText.value = m.content;
-  editContentMsg.value = m;
+  editModal.value?.open(m);
 }
 
-function cancelEditContent() {
-  editContentMsg.value = null;
-  editContentText.value = '';
-}
-
-async function saveEditContent() {
-  const m = editContentMsg.value;
-  if (!m) return;
-  const updated = applyMessageEdit(m, editContentText.value);
-  if (!updated) { cancelEditContent(); return; }
+// 回傳 false＝沒存成，彈窗保持開著
+async function saveEditContent(m, text) {
+  const updated = applyMessageEdit(m, text);
+  if (!updated) return true;
   try {
     await dbPut('messages', updated);
     const idx = messages.value.findIndex(x => x.id === m.id);
@@ -2007,16 +1954,15 @@ async function saveEditContent() {
   } catch (e) {
     console.error('save edited content failed:', e);
     window.toast_('儲存失敗，請再試一次');
-    return;
+    return false;
   }
-  cancelEditContent();
+  return true;
 }
 
 async function setReaction(m, emoji) {
   // 點同一個表情＝取消
   const prev = m.reaction || '';
   m.reaction = m.reaction === emoji ? '' : emoji;
-  activeMsg.value = null;
   try {
     const stored = await dbGet('messages', m.id);
     if (stored) { stored.reaction = m.reaction; await dbPut('messages', stored); }
@@ -2035,7 +1981,6 @@ async function removeReaction(m) {
 }
 
 function doEditAndResend(m) {
-  activeMsg.value = null;
   if (isTyping.value) {
     window.toast_('請等對方回覆完成');
     return;
@@ -2053,7 +1998,6 @@ function cancelEdit() {
 }
 
 async function doRegenerate(m) {
-  activeMsg.value = null;
   if (isTyping.value) {
     window.toast_('請等對方回覆完成');
     return;
