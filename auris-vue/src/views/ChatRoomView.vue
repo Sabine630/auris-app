@@ -62,6 +62,8 @@
       </div>
     </div>
 
+    <JumpToLatest ref="jumpBtn" @jump="scrollToBottom" />
+
     <!-- Edit Mode Bar -->
     <div v-if="editingMsgRef" style="background:var(--rose);color:#fff;font-size:12px;padding:8px 16px;display:flex;justify-content:space-between;align-items:center;animation:fade-in .2s ease">
       <div style="display:flex;align-items:center;gap:6px">
@@ -504,6 +506,7 @@
 <script setup>
 import { ref, computed, onMounted, nextTick, onUnmounted, watch, provide } from 'vue';
 import ChatSearch from '../components/ChatSearch.vue';
+import JumpToLatest from '../components/JumpToLatest.vue';
 import MessageActionSheet from '../components/MessageActionSheet.vue';
 import EditContentModal from '../components/EditContentModal.vue';
 import ChatMessageRow from '../components/ChatMessageRow.vue';
@@ -555,6 +558,7 @@ const searchOpen = ref(false);
 
 
 const scrollArea = ref(null);
+const jumpBtn = ref(null);
 const chatInp = ref(null);
 const pageRoot = ref(null);
 let stopKeyboardViewport = null;
@@ -1375,8 +1379,17 @@ function autoResize() {
   el.style.height = Math.min(el.scrollHeight, 100) + 'px';
 }
 
+// 離最新超過兩個畫面高、或畫的那一段不含最尾端，才出現「回到最新」
+function updateJump() {
+  const sc = scrollArea.value;
+  if (!sc || !sc.clientHeight) return;
+  jumpBtn.value?.setVisible(detached.value || sc.scrollHeight - sc.scrollTop - sc.clientHeight > sc.clientHeight * 2);
+}
+
 function scrollToBottom() {
   pinned = true;
+  jumpBtn.value?.setVisible(false);
+  jumpBtn.value?.clearNew();
   // 視窗停在舊訊息、或已經畫太多時，收回到最新一段
   const total = messages.value.length;
   const b = windowBounds(win.value, total);
@@ -1384,6 +1397,7 @@ function scrollToBottom() {
   nextTick(() => {
     if (scrollArea.value) {
       scrollArea.value.scrollTop = scrollArea.value.scrollHeight;
+      updateJump();
     }
   });
 }
@@ -1394,6 +1408,19 @@ function isNearBottom() {
   if (detached.value) return false;
   return el.scrollHeight - el.scrollTop - el.clientHeight < 120;
 }
+
+// 往上看時尾端多了對方的新訊息 → 按鈕亮點（不捲動）
+watch(() => {
+  const last = messages.value[messages.value.length - 1];
+  return last ? `${last.createdAt}|${last.role}|${last.isStreaming ? last.content.length : 0}` : '';
+}, (now, before) => {
+  if (pinned || !before) return;
+  const [at, role, len] = now.split('|');
+  const [oldAt, , oldLen] = before.split('|');
+  // 新的一則，或串流中的那一則還在長
+  if (role !== 'user' && (Number(at) > Number(oldAt) || Number(len) > Number(oldLen))) jumpBtn.value?.markNew();
+  updateJump();
+}, { flush: 'post' });
 
 // 換一段視窗，畫面停在原本看的那一則
 async function shiftWindow(next) {
@@ -1406,6 +1433,7 @@ async function shiftWindow(next) {
   await nextTick();
   if (anchor?.isConnected) sc.scrollTop += anchor.getBoundingClientRect().top - before;
   sc.style.overflowAnchor = '';
+  updateJump();
 }
 
 async function onChatScroll() {
@@ -1413,6 +1441,8 @@ async function onChatScroll() {
   if (!sc || !sc.clientHeight) return; // 搜尋結果清單開著時捲動區高度為 0
   const fromBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight;
   pinned = !detached.value && fromBottom < 120;
+  updateJump();
+  if (pinned) jumpBtn.value?.clearNew();
   if (shifting || Date.now() < jumpLockUntil) return;
   const total = messages.value.length;
   const { start, end } = windowBounds(win.value, total);

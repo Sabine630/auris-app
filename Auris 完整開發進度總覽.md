@@ -2213,12 +2213,13 @@ if (mmdd(char.birthday) === today) parts.push('今天是「' + char.name + '」�
 - 換段時以畫面上第一則為基準校正捲動位置（不依賴瀏覽器 scroll anchoring，WebKit 沒有）。
 - 搜尋、通知、待續事件的跳轉會先把目標那一段畫出來。
 - 正在往上看舊訊息時，新訊息與回覆不再把畫面拉到底。
+- 「回到最新」按鈕（`components/JumpToLatest.vue`）：離最新超過約兩個畫面高、或畫的那段不含最尾端時，出現在輸入列上方右側；往上看時有新訊息或回覆就亮小點。狀態在按鈕元件內，顯示／隱藏不重繪訊息列表。
 - `dailyAutoGen` 以角色 id 取狀態時只認自身屬性（`__proto__` 等不寫到 `Object.prototype`）。
 - 不改資料庫結構。10,000 則、CPU 降速 4 倍：進房 4,011 → 420 ms、聊天框打字 395 → 16 ms、儲存編輯 612 → 25 ms。
 
 | 檔案 | 改動 |
 |---|---|
-| `services/chatWindow.js`、`components/ChatMessageRow.vue` | 新增 |
+| `services/chatWindow.js`、`components/ChatMessageRow.vue`、`components/JumpToLatest.vue` | 新增 |
 | `views/ChatRoomView.vue`、`components/ChatSearch.vue` | 視窗化、跳轉、捲動 |
 | `services/dailyAutoGen.js` | 特殊鍵防護 |
 | `services/__tests__/chatWindow.test.js`、`dailyAutoGen.test.js` | 新增 |
