@@ -33,6 +33,14 @@ async function loadState(today) {
   return { date: today, firstPassDone: false, postsDone: legacyRan, notified: false, chars: {} };
 }
 
+// 角色 id 可能來自匯入的備份：只認自己的屬性，__proto__ 這類鍵也不會寫到 Object.prototype
+function charEntry(chars, id) {
+  if (!Object.hasOwn(chars, id)) {
+    Object.defineProperty(chars, id, { value: {}, enumerable: true, writable: true, configurable: true });
+  }
+  return chars[id];
+}
+
 async function run(trigger) {
   // 沒設金鑰：不嘗試也不記次數，設好後下次照常跑
   if (!await getSetting('api_key')) return;
@@ -48,7 +56,7 @@ async function run(trigger) {
   for (const c of await dbAll('characters')) {
     for (const [kind, flag] of KINDS) {
       if (!c[flag] || (kind === 'post' && state.postsDone)) continue;
-      const entry = state.chars[c.id] ||= {};
+      const entry = charEntry(state.chars, c.id);
       let rec = entry[kind];
       if (rec?.status === 'done') continue;
       // 當天第一輪跑完後只補沒成功的；中途才打開開關的角色照舊從明天開始

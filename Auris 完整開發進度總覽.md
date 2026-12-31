@@ -1,7 +1,7 @@
 # 🎨 Auris 完整開發進度總覽
 
-**最後更新**：2026-12-30
-**當前版本**：P143（日記失敗重試與重寫、聊天室長按與編輯提速）
+**最後更新**：2026-12-31
+**當前版本**：P144（長聊天室分段顯示、進房與打字提速）
 **狀態**：上線後持續優化中
 
 ---
@@ -2184,7 +2184,7 @@ if (mmdd(char.birthday) === today) parts.push('今天是「' + char.name + '」�
 | `services/__tests__/diaryDay.test.js`、`contentEngine.test.js` | 新增 |
 
 ---
-### P143 日記失敗重試與重寫、長訊息聊天室提速（2026-12-30，當前版本）
+### P143 日記失敗重試與重寫、長訊息聊天室提速（2026-12-30）
 
 **動機**（使用者回報）：自動日記沒寫出來也沒提示（貼文成功時當天不再重試）；角色主動訊息被當成「今天有聊」；寫過的日記無法補進後續聊天；訊息很多的角色長按與編輯很卡。
 
@@ -2203,6 +2203,28 @@ if (mmdd(char.birthday) === today) parts.push('今天是「' + char.name + '」�
 | `services/__tests__/dailyAutoGen.test.js`、`diaryRewrite.test.js`、`diaryDay.test.js` | 新增測試 |
 
 ---
+### P144 長聊天室分段顯示：進房與打字提速（2026-12-31，當前版本）
+
+**動機**（使用者回報）：訊息很多的角色進聊天室要等、在聊天框打字會卡。
+
+**做法**
+- 記憶體仍保留完整訊息陣列（AI 上下文、總結、匯出、搜尋照舊），畫面只畫一段：進房最近 100 則，往上／下每次 50 則，最多 300 則。邏輯在 `services/chatWindow.js`。
+- 單則訊息拆成 `components/ChatMessageRow.vue`，打字、串流、儲存編輯只重繪有變的那一則。
+- 換段時以畫面上第一則為基準校正捲動位置（不依賴瀏覽器 scroll anchoring，WebKit 沒有）。
+- 搜尋、通知、待續事件的跳轉會先把目標那一段畫出來。
+- 正在往上看舊訊息時，新訊息與回覆不再把畫面拉到底。
+- `dailyAutoGen` 以角色 id 取狀態時只認自身屬性（`__proto__` 等不寫到 `Object.prototype`）。
+- 不改資料庫結構。10,000 則、CPU 降速 4 倍：進房 4,011 → 420 ms、聊天框打字 395 → 16 ms、儲存編輯 612 → 25 ms。
+
+| 檔案 | 改動 |
+|---|---|
+| `services/chatWindow.js`、`components/ChatMessageRow.vue` | 新增 |
+| `views/ChatRoomView.vue`、`components/ChatSearch.vue` | 視窗化、跳轉、捲動 |
+| `services/dailyAutoGen.js` | 特殊鍵防護 |
+| `services/__tests__/chatWindow.test.js`、`dailyAutoGen.test.js` | 新增 |
+
+---
+
 ## 🎨 當前技術棧（Vue 版現況）
 
 ```

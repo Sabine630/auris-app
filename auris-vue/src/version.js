@@ -1,5 +1,5 @@
 // ── 版號常數（P105 版號常數手術）────────────────────────────────────────────
 // 全站唯一的版號來源：設定頁顯示、診斷匯出、錯誤日誌逐筆蓋版號都引用這裡。
 // 版更時只改這個檔（check-version-bump hook 盯的也是這個檔）。
-export const APP_VERSION = 'P143';
-export const VERSION_NOTE = 'P143 日記沒寫成會重試、可重寫單篇；今天有沒有聊只算自己說的話；聊天室長按選單與編輯內容不再卡頓';
+export const APP_VERSION = 'P144';
+export const VERSION_NOTE = 'P144 聊很久的角色進房更快、打字更順：聊天室只先畫最近的訊息，往上捲再載入更早的';

@@ -30,67 +30,22 @@
     </div>
 
     <!-- 全文搜尋（P140：獨立元件，打字不會讓整個對話列表重繪） -->
-    <ChatSearch v-if="searchOpen" :messages="messages" :char-name="cName" :scroll-el="scrollArea" @close="searchOpen = false" />
+    <ChatSearch v-if="searchOpen" :messages="messages" :char-name="cName" :scroll-el="scrollArea" :reveal="revealMessage" @close="searchOpen = false" />
 
     <!-- Scroll Area -->
-    <div class="keyboard-scroll" id="chat-scroll" ref="scrollArea">
-      <div class="chat-msgs" id="chat-msgs">
+    <div class="keyboard-scroll" id="chat-scroll" ref="scrollArea" @scroll.passive="onChatScroll">
+      <div class="chat-msgs" id="chat-msgs" ref="msgsEl">
         
         <div v-if="!messages.length" style="text-align:center;padding:32px 0;font-size:12px;font-weight:300;color:var(--text-3);letter-spacing:.04em">
           說點什麼，開始你們的故事
         </div>
 
-        <template v-for="(m, i) in messages" :key="m.id">
-          <!-- Date Separator -->
-          <div v-if="showDateSep(i)" class="chat-date-sep">{{ fmtDateSep(m.createdAt) }}</div>
-
-          <!-- Heart Voice Insert -->
-          <div v-if="m.type === 'hv'" class="hv-inline">
-            <div class="hv-label">heart voice</div>
-            <div class="hv-text">{{ m.content }}</div>
-          </div>
-
-          <!-- 輕觸互動動作行（P96）：置中系統式短行 -->
-          <div v-else-if="m.type === 'touch'" class="touch-line">{{ touchLineText(m) }}</div>
-
-          <!-- User Message -->
-          <div v-else-if="m.role === 'user'" class="msg-with-av me-side">
-            <div v-if="!isCont(i)" class="msg-av">
-              <img v-if="meAvatar && meAvatar.startsWith('data:')" :src="meAvatar" style="width:100%;height:100%;object-fit:cover;border-radius:8px">
-              <span v-else>{{ meAvatar || '🙂' }}</span>
-            </div>
-            <div v-else class="msg-av-spacer"></div>
-            <div class="msg me">
-              <img v-if="m.image" :src="m.image" class="msg-image msg-image-me" @click="viewImage(m.image)" />
-              <div class="msg-bubble" :data-msg-id="m.id" data-role="user" v-html="m.content ? formatContent(m.content, globalStore.chatFormatStyle) : ''" @touchstart="startPress($event, m)" @touchmove="cancelPress" @touchend="cancelPress" @touchcancel="cancelPress" @mousedown="startPress($event, m)" @mousemove="cancelPress" @mouseup="cancelPress" @mouseleave="cancelPress" @contextmenu.prevent v-show="!!m.content"></div>
-              <div v-if="m.reaction" class="msg-reaction" @click="removeReaction(m)">{{ m.reaction }}</div>
-              <div v-if="isLastInGroup(i)" class="msg-time"><span v-if="showRead(m)" class="msg-read">已讀</span>{{ fmtT(m.createdAt) }}</div>
-            </div>
-          </div>
-
-          <!-- AI Message -->
-          <template v-else>
-            <div v-if="!isCont(i)" class="msg-with-av">
-              <div class="msg-av" @touchstart="startAvatarPress" @touchmove="cancelAvatarPress" @touchend="cancelAvatarPress" @touchcancel="cancelAvatarPress" @mousedown="startAvatarPress" @mousemove="cancelAvatarPress" @mouseup="cancelAvatarPress" @mouseleave="cancelAvatarPress" @contextmenu.prevent>
-                <img v-if="cAvatar && cAvatar.startsWith('data:')" :src="cAvatar" style="width:100%;height:100%;object-fit:cover;border-radius:8px">
-                <span v-else>{{ cAvatar || '🌸' }}</span>
-              </div>
-              <div class="msg them">
-                <div class="msg-bubble" :class="{ streaming: m.isStreaming }" :data-msg-id="m.id" data-role="assistant" v-html="formatContent(m.content, globalStore.chatFormatStyle)" @touchstart="startPress($event, m)" @touchmove="cancelPress" @touchend="cancelPress" @touchcancel="cancelPress" @mousedown="startPress($event, m)" @mousemove="cancelPress" @mouseup="cancelPress" @mouseleave="cancelPress" @contextmenu.prevent></div>
-                <div v-if="m.reaction" class="msg-reaction" @click="removeReaction(m)">{{ m.reaction }}</div>
-                <div v-if="isLastInGroup(i)" class="msg-time">{{ fmtT(m.createdAt) }}</div>
-              </div>
-            </div>
-            <div v-else class="msg-cont them">
-              <div class="msg-bubble" :class="{ streaming: m.isStreaming }" :data-msg-id="m.id" data-role="assistant" v-html="formatContent(m.content, globalStore.chatFormatStyle)" @touchstart="startPress($event, m)" @touchmove="cancelPress" @touchend="cancelPress" @touchcancel="cancelPress" @mousedown="startPress($event, m)" @mousemove="cancelPress" @mouseup="cancelPress" @mouseleave="cancelPress" @contextmenu.prevent></div>
-              <div v-if="m.reaction" class="msg-reaction msg-reaction-cont" @click="removeReaction(m)">{{ m.reaction }}</div>
-              <div v-if="isLastInGroup(i)" class="msg-time">{{ fmtT(m.createdAt) }}</div>
-            </div>
-          </template>
-        </template>
+        <!-- P144：只畫視窗內的訊息；單則拆成元件，打字／串流／儲存只重繪有變的那一則 -->
+        <ChatMessageRow v-for="r in rows" :key="r.m.id" :m="r.m" :cont="r.cont" :last="r.last" :sep="r.sep" :read="r.read"
+          :me-avatar="meAvatar" :c-avatar="cAvatar" />
 
         <!-- Typing Indicator -->
-        <div v-if="isTyping" class="msg them" id="typing">
+        <div v-if="isTyping && !detached" class="msg them" id="typing">
           <div class="msg-bubble" style="padding:12px 16px;border:.5px solid var(--border);background:var(--surface);border-radius:18px 18px 18px 4px;box-shadow:var(--sh)">
             <div style="display:flex;gap:4px;align-items:center">
               <div class="tdot"></div><div class="tdot"></div><div class="tdot"></div>
@@ -99,7 +54,7 @@
         </div>
 
         <!-- 上游模型拒絕生成時的系統提示（拒絕回覆不落庫、不進上下文）-->
-        <div v-if="refusalNotice" class="refusal-notice">
+        <div v-if="refusalNotice && !detached" class="refusal-notice">
           <div class="refusal-text">對方沒有接續這個方向。換個說法、或再試一次；也可以到 API 設定換一個模型。</div>
           <button class="refusal-retry" @click="retryAfterRefusal" :disabled="isTyping">重新生成</button>
         </div>
@@ -547,15 +502,17 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, nextTick, onUnmounted, watch } from 'vue';
+import { ref, computed, onMounted, nextTick, onUnmounted, watch, provide } from 'vue';
 import ChatSearch from '../components/ChatSearch.vue';
 import MessageActionSheet from '../components/MessageActionSheet.vue';
 import EditContentModal from '../components/EditContentModal.vue';
+import ChatMessageRow from '../components/ChatMessageRow.vue';
+import { tailWindow, windowBounds, olderWindow, newerWindow, windowAround, rebaseWindow, buildRows, WINDOW_MAX } from '../services/chatWindow.js';
 import { useRoute, useRouter } from 'vue-router';
 import { dbGet, dbIdx, dbDel, dbPut, getSetting, setSetting, stripUnsafeImage, clearChatData } from '../services/db.js';
 import { readImportJsonFile, validateChatImport } from '../services/importValidation.js';
 import { sendUserMessage, generateAIResponseStream, generateProactiveMessageStream, generateTouchResponseStream, generateBusyReplyStream, generateSleepClosingStream, shouldBusyRead, summarizeToMemory, hasUnrepliedProactive, isGoodnightText, extractContinuityThreads, BOND_CAP } from '../services/chatEngine.js';
-import { formatContent, splitReply } from '../services/format.js';
+import { splitReply } from '../services/format.js';
 import { estimateTokens } from '../services/tokens.js';
 import { computeFollowUpAfter, computeKeywordRefreshPatch } from '../services/continuity.js';
 import { addKeepsake } from '../services/keepsakes.js';
@@ -573,6 +530,16 @@ const router = useRouter();
 const charId = route.params.id;
 
 const messages = ref([]);
+
+// ── 訊息視窗（P144）：messages 永遠是完整陣列，畫面只畫 rows ──
+const win = ref(tailWindow(0));
+const rows = computed(() => buildRows(messages.value, win.value));
+const detached = computed(() => windowBounds(win.value, messages.value.length).end < messages.value.length);
+const msgsEl = ref(null);
+const EDGE_PX = 800;   // 離邊緣這麼近就先載下一批
+let pinned = true;     // 使用者停在最底部（只看捲動事件，鍵盤開合改變高度不影響）
+let shifting = false;
+let jumpLockUntil = 0; // 跳轉中的平滑捲動不可被載入打斷
 const character = ref(null);
 const inputContent = ref('');
 const isTyping = ref(false);
@@ -699,6 +666,17 @@ async function doTouchAction(action) {
     scheduleProactive();
   }
 }
+
+// 訊息列元件共用的動作（固定參照，不會讓每一列重繪）
+provide('chatRowActions', {
+  startPress: (e, m) => startPress(e, m),
+  cancelPress: (e) => cancelPress(e),
+  startAvatarPress,
+  cancelAvatarPress,
+  touchLineText,
+  viewImage: (src) => viewImage(src),
+  removeReaction: (m) => removeReaction(m),
+});
 
 // ── Memory Drawer State ──
 const showMemDrawer = ref(false);
@@ -941,11 +919,24 @@ function onPageVisible() {
   reloadAfterProactive();
 }
 
-async function loadMessages() {
+async function loadMessages({ follow = false } = {}) {
   const msgs = await dbIdx('messages', 'charId', charId);
   msgs.sort((a, b) => a.createdAt - b.createdAt);
-  messages.value = msgs;
-  scrollToBottom();
+  if (!follow) {
+    win.value = tailWindow(msgs.length);
+    messages.value = msgs;
+    scrollToBottom();
+    return;
+  }
+  // 房內重撈（背景訊息）：停在底部才跟著捲，正在看舊訊息就不動
+  const stick = pinned || isNearBottom();
+  replaceMessages(msgs);
+  if (stick) scrollToBottom();
+}
+
+function replaceMessages(next) {
+  win.value = rebaseWindow(win.value, messages.value, next);
+  messages.value = next;
 }
 
 async function loadChatMems() {
@@ -1355,7 +1346,7 @@ async function onProactiveMsg(e) {
 // 重撈背景主動訊息，並把背景生成器剛加上的未讀紅點清掉（使用者正開著本房，不該再累積未讀）。
 async function reloadAfterProactive() {
   pendingProactiveReload = false;
-  await loadMessages();
+  await loadMessages({ follow: true });
   const c = await dbGet('characters', charId);
   if (c && (c.unreadCount > 0 || c.hasUnread)) {
     c.unreadCount = 0;
@@ -1367,65 +1358,14 @@ async function reloadAfterProactive() {
 function onHeartVoice(e) {
   const mem = e.detail;
   if (mem.charId === charId) {
+    const stick = pinned || isNearBottom();
     // Inject heart voice into the chat UI seamlessly
     messages.value.push({
       ...mem,
       type: 'hv' // special type so template renders it as heart voice
     });
-    scrollToBottom();
+    if (stick) scrollToBottom();
   }
-}
-
-function isCont(i) {
-  if (i === 0) return false;
-  const m = messages.value[i];
-  const prev = messages.value[i - 1];
-  if (!prev) return false;
-  if (m.type === 'hv' || prev.type === 'hv') return false;
-  if (m.type === 'touch' || prev.type === 'touch') return false; // 動作行是置中系統行，不參與連續分組
-  return prev.role === m.role && (m.createdAt - prev.createdAt) < 120000;
-}
-
-// 已讀顯示（P96）：只標「最後一則使用者文字訊息」（LINE 式）。
-// 條件：有 readAt（busy/正常流程標記）或其後已有 assistant 訊息（舊資料免遷移）。
-function showRead(m) {
-  const list = messages.value;
-  for (let i = list.length - 1; i >= 0; i--) {
-    const x = list[i];
-    if (x.role === 'user' && x.type !== 'touch') {
-      if (x.id !== m.id) return false;
-      if (x.readAt) return true;
-      return list.slice(i + 1).some(y => y.role === 'assistant');
-    }
-  }
-  return false;
-}
-
-// 該則是否為同組最後一則（下一則不是它的連續訊息 → 時間掛在這裡，整組結束後才顯示）
-function isLastInGroup(i) {
-  return i === messages.value.length - 1 || !isCont(i + 1);
-}
-
-function showDateSep(i) {
-  const m = messages.value[i];
-  if (!m?.createdAt || m.type === 'hv') return false;
-  if (i === 0) return true;
-  const prev = messages.value[i - 1];
-  if (!prev?.createdAt) return false;
-  const d1 = new Date(m.createdAt);
-  const d2 = new Date(prev.createdAt);
-  return d1.getDate() !== d2.getDate() || d1.getMonth() !== d2.getMonth() || d1.getFullYear() !== d2.getFullYear();
-}
-
-function fmtDateSep(ts) {
-  const d = new Date(ts);
-  const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
-  return `${d.getMonth() + 1} 月 ${d.getDate()} 日　星期${weekdays[d.getDay()]}`;
-}
-
-function fmtT(ts) {
-  const d = new Date(ts);
-  return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
 }
 
 function autoResize() {
@@ -1436,6 +1376,11 @@ function autoResize() {
 }
 
 function scrollToBottom() {
+  pinned = true;
+  // 視窗停在舊訊息、或已經畫太多時，收回到最新一段
+  const total = messages.value.length;
+  const b = windowBounds(win.value, total);
+  if (b.end < total || total - b.start > WINDOW_MAX) win.value = tailWindow(total);
   nextTick(() => {
     if (scrollArea.value) {
       scrollArea.value.scrollTop = scrollArea.value.scrollHeight;
@@ -1446,7 +1391,48 @@ function scrollToBottom() {
 function isNearBottom() {
   const el = scrollArea.value;
   if (!el) return true;
+  if (detached.value) return false;
   return el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+}
+
+// 換一段視窗，畫面停在原本看的那一則
+async function shiftWindow(next) {
+  const sc = scrollArea.value;
+  const top = sc.getBoundingClientRect().top;
+  const anchor = Array.prototype.find.call(msgsEl.value.children, el => el.getBoundingClientRect().bottom > top);
+  const before = anchor?.getBoundingClientRect().top;
+  sc.style.overflowAnchor = 'none'; // 位置由這裡校正，避免瀏覽器的 scroll anchoring 再補一次
+  win.value = next;
+  await nextTick();
+  if (anchor?.isConnected) sc.scrollTop += anchor.getBoundingClientRect().top - before;
+  sc.style.overflowAnchor = '';
+}
+
+async function onChatScroll() {
+  const sc = scrollArea.value;
+  if (!sc || !sc.clientHeight) return; // 搜尋結果清單開著時捲動區高度為 0
+  const fromBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight;
+  pinned = !detached.value && fromBottom < 120;
+  if (shifting || Date.now() < jumpLockUntil) return;
+  const total = messages.value.length;
+  const { start, end } = windowBounds(win.value, total);
+  let next = null;
+  if (start > 0 && sc.scrollTop < EDGE_PX) next = olderWindow(win.value, total);
+  else if (end < total && fromBottom < EDGE_PX) next = newerWindow(win.value, total);
+  if (!next) return;
+  shifting = true;
+  try { await shiftWindow(next); } finally { shifting = false; }
+}
+
+// 要跳去的訊息不在畫面上時，把視窗移過去；回傳是否移動過
+function revealMessage(id) {
+  const total = messages.value.length;
+  const i = messages.value.findIndex(m => String(m.id) === String(id));
+  if (i < 0) return false;
+  const { start, end } = windowBounds(win.value, total);
+  if (i >= start && i < end) return false;
+  win.value = windowAround(i, total);
+  return true;
 }
 
 // 串流逐段顯示（真人 LINE 連發短泡泡）：onChunk 累積 buffer，依 splitReply 把已封段
@@ -1490,9 +1476,10 @@ async function streamSegmentedReply(genFn) {
         if (isNearBottom()) scrollToBottom();
       }
     });
+    const stick = pinned || isNearBottom();
     removeLive();
     const out = msgs || [];
-    if (out.length) { messages.value.push(...out); scrollToBottom(); }
+    if (out.length) { messages.value.push(...out); if (stick) scrollToBottom(); }
     return { msgs: out, truncated, refused, emptyReason };
   } catch (err) {
     removeLive();
@@ -1693,11 +1680,17 @@ function openSearch() {
 function scrollToMessage(id) {
   if (!id) return;
   nextTick(() => {
-    const el = scrollArea.value?.querySelector(`[data-msg-id="${id}"]`);
-    if (!el) return;
-    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    el.classList.add('search-hit');
-    setTimeout(() => el.classList.remove('search-hit'), 1600);
+    const moved = revealMessage(id);
+    pinned = false;
+    jumpLockUntil = Date.now() + 800;
+    nextTick(() => {
+      const el = scrollArea.value?.querySelector(`[data-msg-id="${CSS.escape(String(id))}"]`);
+      if (!el) return;
+      // 剛換過視窗就直接定位；原本就在畫面裡的維持平滑捲動
+      el.scrollIntoView({ block: 'center', behavior: moved ? 'auto' : 'smooth' });
+      el.classList.add('search-hit');
+      setTimeout(() => el.classList.remove('search-hit'), 1600);
+    });
   });
 }
 
@@ -1717,6 +1710,7 @@ async function confirmClearChat() {
   // 不動 memories——與聊天列表入口的差異是刻意保留的現況，不在 P131 內變更。
   await clearChatData([charId], { alsoThreads: clearAlsoThreads.value });
   messages.value = [];
+  win.value = tailWindow(0);
   showClearConfirm.value = false;
   scheduleProactive(); // 依清空後的狀態重排主動計時器（clearTimeout 會先取消對舊對話排定的那一輪）
 }
@@ -1765,7 +1759,7 @@ async function importChat(e) {
     }
     const allMsgs = await dbIdx('messages', 'charId', charId);
     allMsgs.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-    messages.value = allMsgs;
+    replaceMessages(allMsgs);
     window.toast_(`已匯入 ${count} 則訊息`);
   } catch (err) {
     window.toast_('匯入失敗：' + (err?.message || '檔案損毀或格式錯誤'));
@@ -2006,6 +2000,7 @@ async function doRegenerate(m) {
   const toDelete = messages.value.filter(x => x.createdAt >= m.createdAt);
   for (const x of toDelete) await dbDel('messages', x.id);
   messages.value = messages.value.filter(x => x.createdAt < m.createdAt);
+  scrollToBottom(); // 使用者自己按的：回到最新，之後往上看就不再拉回來
 
   refusalNotice.value = false;
   isTyping.value = true;
@@ -2036,6 +2031,7 @@ async function retryAfterRefusal() {
   if (isTyping.value) return;
   refusalNotice.value = false;
   isTyping.value = true;
+  scrollToBottom();
   const rawMsgs = messages.value.filter(x => x.type !== 'hv');
   try {
     const { msgs, truncated, refused, emptyReason } = await streamSegmentedReply(
@@ -2060,16 +2056,6 @@ async function retryAfterRefusal() {
 <style scoped>
 .page { height: 100%; }
 
-/* ── Date Separator ── */
-.chat-date-sep {
-  text-align: center;
-  font-size: 11px;
-  font-weight: 300;
-  color: var(--text-3);
-  padding: 12px 0 4px;
-  letter-spacing: .04em;
-}
-
 /* ── 睡前模式 dim 遮罩（P130）── */
 /* 低刺激濾光：整頁罩一層暗色＋暖色調降藍光，pointer-events:none 完全不擋操作；
    z-index 低於 .menu-overlay(999)，選單／抽屜彈出時仍維持正常亮度可讀 */
@@ -2088,22 +2074,14 @@ async function retryAfterRefusal() {
 /* ── 輕觸互動（P96）── */
 /* 頭像要接長按手勢：擋掉 iOS 長按 <img> 的原生圖片預覽（touch-callout）與選取/拖曳，
    並讓 img 不吃事件（pointer-events:none）→ 觸控落在容器 div 上，才不會又跳系統預覽又開選單 */
-.chat-hd-av, .msg-av {
+.chat-hd-av {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
 }
-.chat-hd-av img, .msg-av img {
+.chat-hd-av img {
   pointer-events: none;
   -webkit-user-drag: none;
-}
-.touch-line {
-  text-align: center;
-  font-size: 11.5px;
-  font-weight: 300;
-  color: var(--text-3);
-  padding: 8px 0 2px;
-  letter-spacing: .04em;
 }
 /* 上游模型拒絕生成的系統提示（置中、低調，附重新生成按鈕）*/
 .refusal-notice {
@@ -2163,9 +2141,6 @@ async function retryAfterRefusal() {
 .touch-opt-emoji { font-size: 26px; line-height: 1; }
 .touch-opt-label { font-size: 12px; font-weight: 300; color: var(--text-2, var(--text)); }
 
-/* ── 已讀指示（P96）── */
-.msg-read { margin-right: 5px; color: var(--text-3); }
-
 /* ── Image Attachment ── */
 .chat-img-preview {
   display: flex;
@@ -2214,28 +2189,6 @@ async function retryAfterRefusal() {
 .chat-img-btn:disabled { opacity: .4; pointer-events: none; }
 .chat-mic-btn.recording { color: var(--rose); }
 
-.msg-image {
-  display: block;
-  max-width: 200px;
-  max-height: 200px;
-  border-radius: 10px;
-  object-fit: cover;
-  cursor: zoom-in;
-  margin-bottom: 4px;
-  border: .5px solid rgba(0,0,0,.08);
-}
-.msg-image-me { margin-left: auto; }
-
-.msg-bubble.streaming::after {
-  content: '▍';
-  display: inline-block;
-  margin-left: 1px;
-  color: var(--text-3);
-  font-size: .85em;
-  vertical-align: baseline;
-  opacity: .7;
-}
-
 /* Memory icon button in header */
 .chat-hd-mem {
   width: 36px;
@@ -2261,13 +2214,6 @@ async function retryAfterRefusal() {
   color: var(--text-3);
 }
 .chat-hd-search svg { width: 19px; height: 19px; }
-.msg-bubble.search-hit {
-  animation: search-flash 1.6s ease;
-}
-@keyframes search-flash {
-  0%, 100% { box-shadow: 0 0 0 0 transparent; }
-  20%, 60% { box-shadow: 0 0 0 2px var(--rose); }
-}
 .mem-badge {
   position: absolute;
   top: 4px;

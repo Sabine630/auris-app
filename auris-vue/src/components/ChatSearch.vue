@@ -53,6 +53,7 @@ const props = defineProps({
   messages: { type: Array, required: true },
   charName: { type: String, default: '' },
   scrollEl: { type: Object, default: null },
+  reveal: { type: Function, default: null }, // P144：目標不在畫面上時，先請父層把那一段畫出來
 });
 defineEmits(['close']);
 
@@ -150,6 +151,8 @@ function openResult(i) {
 
 function jump(retry = false) {
   clearTimeout(jumpTimer);
+  const target = results.value[idx.value];
+  if (target) props.reveal?.(target.id);
   nextTick(() => requestAnimationFrame(() => {
     const r = results.value[idx.value];
     const scroller = props.scrollEl;
