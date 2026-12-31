@@ -159,3 +159,29 @@ describe('銜接舊版與中斷', () => {
     expect(calls('post')).toBe(0);
   });
 });
+
+describe('角色 id 是特殊鍵（匯入的備份可能帶來）', () => {
+  it.each(['__proto__', 'constructor', 'toString'])('id=%s：不污染 Object.prototype、照常生成且狀態記得住', async (id) => {
+    state.chars = [{ id, autoDiary: true, autoPost: true }];
+    await run();
+    expect(Object.prototype.diary).toBeUndefined();
+    expect(Object.prototype.post).toBeUndefined();
+    expect(({}).diary).toBeUndefined();
+    expect(Object.hasOwn(state.settings.auto_gen_state.chars, id)).toBe(true);
+    later(COLD);
+    await run();
+    expect(calls('diary')).toBe(1);
+    expect(calls('post')).toBe(1);
+  });
+
+  it('P143 寫下的 auto_gen_state 照樣讀得到：已完成的不重做、失敗的會補', async () => {
+    state.chars = [{ id: 'c1', autoDiary: true, autoPost: true }];
+    state.settings.auto_gen_state = {
+      date: '2026-12-30', firstPassDone: true, postsDone: false, notified: true,
+      chars: { c1: { post: { status: 'done', tries: 1, lastTryAt: 1 }, diary: { status: 'failed', tries: 1, lastTryAt: 1 } } },
+    };
+    await run();
+    expect(state.calls).toEqual(['diary:c1']);
+    expect(state.settings.auto_gen_state.chars.c1.diary).toMatchObject({ status: 'done', tries: 2 });
+  });
+});

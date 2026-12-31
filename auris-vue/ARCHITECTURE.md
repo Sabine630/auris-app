@@ -1,7 +1,7 @@
 # Auris — 架構規格說明
 
 > 維護這份文件的原則：每次新增頁面、服務、或重要設計決策時一起更新。  
-> 最後更新：2026-12-30（P143）
+> 最後更新：2026-12-31（P144）
 
 ---
 
@@ -509,6 +509,12 @@ globalStore = {
 
 ## 8. Components 元件與 UI 系統
 
+### `ChatMessageRow.vue`
+聊天室單則訊息（日期分隔、心聲、輕觸行、泡泡）。props 除訊息物件外都是純值，讓沒變的列不重繪。
+
+### `JumpToLatest.vue`
+聊天室「回到最新」按鈕（P144）。零高度錨點排在訊息區與輸入列之間；顯示與亮點狀態在元件內，父層用 ref 更新。
+
 ### `MessageActionSheet.vue`／`EditContentModal.vue`
 聊天室長按選單與角色回覆編輯彈窗（P143）。狀態在元件內，父層用 ref 呼叫 `open(msg)`，開關與打字不重繪訊息列表。
 
@@ -572,6 +578,15 @@ P114 起 SettingsView 切換主題時同步 `auris-theme` localStorage；`index.
 ---
 
 ## 12. 版本更新紀錄
+
+### P144（2026-12-31）長聊天室分段顯示
+
+- 新增 `services/chatWindow.js`（視窗 `{start,end}`，`end:null` 跟著尾端；`WINDOW_SIZE` 100、`PAGE_SIZE` 50、`WINDOW_MAX` 300；列旗標一律用完整陣列計算）。
+- 新增 `components/ChatMessageRow.vue`（單則訊息與其樣式；動作經 `provide('chatRowActions')`）。
+- `ChatRoomView`：`messages` 仍是完整陣列，畫面用 `rows`；`onChatScroll`／`shiftWindow` 載入並保持位置；`revealMessage` 供跳轉與 `ChatSearch` 的 `reveal` prop；`pinned` 決定背景訊息是否跟著捲。
+- 維護注意：要找某則訊息的 DOM 前先 `revealMessage(id)`；依賴全部訊息的功能讀 `messages`，不要讀 `rows` 或 DOM。
+- `dailyAutoGen` 的角色狀態改用 `Object.hasOwn`／`defineProperty`。
+- 新增 `components/JumpToLatest.vue`（「回到最新」）：父層以 ref 呼叫 `setVisible`／`markNew`／`clearNew`，不經父層 template 的響應式狀態。觸控走 `touchend`，因為 `App.vue` 擋邊緣滑動返回時會 `preventDefault` 離螢幕邊 20px 內的 `touchstart`，只靠 `click` 會按不到。
 
 ### P143（2026-12-30）日記失敗重試與重寫、聊天室提速
 - 新增 `services/dailyAutoGen.js`：`runDailyAutoGen({ trigger: 'cold'|'resume' })` 自 App.vue 移出；狀態存 settings `auto_gen_state`；每角色日記／貼文各最多 3 次；`visibilitychange` 回前景也呼叫；模組鎖＋`navigator.locks`。
